@@ -271,7 +271,8 @@ class TestRemovedRulesAndKinds:
         database._sync_catalogs()
         database.record_events([Event(event_type="health.violation_opened", rule_id="Z9", entity_id="a.md", occurred_at=datetime.now(UTC),
                                       payload={"detail": "", "in_archive": False})])
-        assert any(v["rule_id"] == "Z9" for v in _rows(database, "SELECT rule_id FROM {p}fact_violations WHERE is_open"))
+        # Filtered here: SQL Server needs `is_open = 1`, which PostgreSQL rejects for a boolean column.
+        assert any(v["rule_id"] == "Z9" and v["is_open"] for v in _rows(database, "SELECT rule_id, is_open FROM {p}fact_violations"))
         monkeypatch.delitem(RULES, "Z9")
         database._sync_catalogs()                                       # the rule leaves the catalog: its row is closed
         assert database.check_health().resolved == 1
