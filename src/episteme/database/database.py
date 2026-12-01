@@ -613,9 +613,9 @@ class Database:
             conditions.append("AND state = $state")
             params["state"] = state
         if due:
-            conditions.append("AND is_due = 1")
+            conditions.append(self.queries["anki_cards_due"])
         if leeches:
-            conditions.append("AND is_leech = 1")
+            conditions.append(self.queries["anki_cards_leech"])
         if where:
             conditions.append(f"AND ({where})")
         sql = self.queries["anki_cards_find"].replace("{conditions}", "\n  ".join(line for text in conditions for line in text.splitlines() if not line.startswith("--")))

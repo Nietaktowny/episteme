@@ -355,7 +355,7 @@ class ObsidianVault:
             category_directory=self._get_category_directory(note_path),
             inferred_type=self._infer_type(self._relative(note_path)),
             forced_type=self._force_type(self._relative(note_path)),
-            created_at=datetime.fromtimestamp(stat.st_ctime),
+            created_at=datetime.fromtimestamp(stat.st_mtime if self.settings.file_created_from == "mtime" else stat.st_ctime),
             updated_at=datetime.fromtimestamp(stat.st_mtime),
             size=stat.st_size
         )

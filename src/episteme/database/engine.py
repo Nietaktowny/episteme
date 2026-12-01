@@ -24,6 +24,7 @@ Params = Mapping[str, Any]
 _ENGINES: dict[DatabaseEngineName, str] = {
     DatabaseEngineName.DUCKDB: "episteme.database._duckdb:DuckDBEngine",
     DatabaseEngineName.MSSQL: "episteme.database._mssql:MSSQLEngine",
+    DatabaseEngineName.POSTGRES: "episteme.database._postgres:PostgresEngine",
 }
 """Engine classes by name, as ``module:class``. Imported only when used, so
 the driver of an engine nobody selected does not have to be installed."""

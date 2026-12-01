@@ -62,6 +62,10 @@ class ObsidianSettings(BaseModel):
         forced_type_by_folder: The ``type`` of the notes of a folder (and its subfolders) *whatever they write*: the
             templates, which carry the ``type`` of the notes made from them but are templates. It wins over what a
             note writes and over ``type_by_folder``; the longest matching folder wins.
+        file_created_from: Which file time is a note's ``created_at``: ``ctime`` (the default) or ``mtime``. Use
+            ``mtime`` for a vault that is copied afresh each time, such as one downloaded from a bucket: the
+            modification time can be restored on the copy, the ctime is the moment of copying, and a time that
+            changes on every copy would make every note differ at every sync.
 
     Examples:
         >>> settings = ObsidianSettings()
@@ -90,6 +94,7 @@ class ObsidianSettings(BaseModel):
                     "(e.g. {'meeting': 'meeting_input_template'})",
     )
     snapshots_dir: Path = Field(Path("_system/episteme/snapshots"), description="Folder for database snapshots, relative to the vault root")
+    file_created_from: Literal["ctime", "mtime"] = Field("ctime", description="File time used as a note's created_at; 'mtime' for vaults that are copied afresh")
     type_by_folder: dict[str, str] = Field(
         default_factory=lambda: dict(DEFAULT_TYPE_BY_FOLDER),
         description="Type of the notes of a folder that write none in their frontmatter (longest folder wins; a written type wins over it)",
@@ -172,10 +177,13 @@ class DatabaseEngineName(StrEnum):
         <DatabaseEngineName.DUCKDB: 'duckdb'>
         >>> DatabaseEngineName("mssql")
         <DatabaseEngineName.MSSQL: 'mssql'>
+        >>> DatabaseEngineName("postgres")
+        <DatabaseEngineName.POSTGRES: 'postgres'>
     """
 
     DUCKDB = "duckdb"
     MSSQL = "mssql"
+    POSTGRES = "postgres"
 
 class DataSettings(BaseModel):
     """Settings describing where and how Episteme stores its data.
@@ -190,13 +198,14 @@ class DataSettings(BaseModel):
             working directory. For ``mssql`` (SQL Server, Azure SQL Database) it is
             ``mssql://user:password@server.database.windows.net/database``; special characters
             in the user or password are percent-encoded, or the password is given separately
-            in ``password``.
+            in ``password``. For ``postgres`` it is ``postgresql://user:password@host:5432/database``,
+            with the driver's options in the query (``?sslmode=require``).
         password: Password of the database user, for engines that have one. It overrides any
             password written in ``url``, so it can be given without encoding it.
         connect_timeout: Seconds a connection may take, retries included. Azure SQL serverless
             pauses when idle and needs up to a minute to resume, during which connecting
             fails with transient errors; the engine retries them until this time has passed.
-        schema_name: Schema the tables, views and functions of Episteme live in (``DATA__SCHEMA``), for SQL Server engines;
+        schema_name: Schema the tables, views and functions of Episteme live in (``DATA__SCHEMA``), for SQL Server and PostgreSQL;
             ``episteme`` by default. Everything of Episteme is created in it and qualified with it, so one database can hold
             several projects, each in its own schema. It is created if it does not exist (the login needs the ``CREATE SCHEMA``
             permission for that). DuckDB has no use for it and ignores it.
@@ -241,7 +250,7 @@ class DataSettings(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     url: str = Field("episteme.duckdb", description="Connection URL of the database, or a file path for file-based engines")
-    schema_name: str = Field("episteme", alias="schema", description="Schema of the tables and views of Episteme (SQL Server engines), created if missing")
+    schema_name: str = Field("episteme", alias="schema", description="Schema of the tables and views of Episteme (SQL Server and PostgreSQL), created if missing")
     password: SecretStr | None = Field(None, description="Password of the database user (overrides the one in the URL)")
     create_database: bool = Field(False, description="Create the database named in the URL if it does not exist (SQL Server engines)")
     create_options: str = Field("", description="Options of CREATE DATABASE, e.g. (EDITION = 'GeneralPurpose', SERVICE_OBJECTIVE = 'GP_S_Gen5_1')")

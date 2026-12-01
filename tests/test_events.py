@@ -25,10 +25,12 @@ def _settings(url: str, engine: str) -> DataSettings:
     return DataSettings(url=url, engine=DatabaseEngineName(engine))
 
 
-@pytest.fixture(params=["duckdb", "mssql"])
+@pytest.fixture(params=["duckdb", "mssql", "postgres"])
 def database(request: pytest.FixtureRequest, tmp_path: Path):
     if request.param == "duckdb":
         settings = DataSettings(url=str(tmp_path / "episteme.duckdb"))
+    elif request.param == "postgres":
+        settings = DataSettings(engine="postgres", url=request.getfixturevalue("postgres_url"))
     else:
         pytest.importorskip("mssql_python", reason="the mssql extra is not installed")
         from test_mssql import settings_for
@@ -148,12 +150,12 @@ class TestSoftDelete:
 
 
 def _table(database: Database) -> str:
-    return "events" if database.engine.name == "duckdb" else f"[{database.settings.schema_name}].events"
+    return f"[{database.settings.schema_name}].events" if database.engine.name == "mssql" else "events"
 
 
 class TestTheCatalogs:
     def test_every_event_type_and_rule_is_in_its_dimension(self, database: Database):
-        prefix = "" if database.engine.name == "duckdb" else f"[{database.settings.schema_name}]."
+        prefix = f"[{database.settings.schema_name}]." if database.engine.name == "mssql" else ""
         kinds = database.engine.fetch_all(f"SELECT * FROM {prefix}dim_event_type")
         assert {row["event_type"] for row in kinds} == set(EVENT_TYPES)
         rules = database.engine.fetch_all(f"SELECT * FROM {prefix}dim_rule")
@@ -162,12 +164,12 @@ class TestTheCatalogs:
         assert (r9["name"], r9["severity"], r9["valid_to"]) == ("unresolved_lane", "error", None) and "lane" in r9["description"]
 
     def test_the_severities_are_ranked(self, database: Database):
-        prefix = "" if database.engine.name == "duckdb" else f"[{database.settings.schema_name}]."
+        prefix = f"[{database.settings.schema_name}]." if database.engine.name == "mssql" else ""
         rows = database.engine.fetch_all(f"SELECT severity, severity_rank FROM {prefix}dim_severity ORDER BY severity_rank")
         assert [(r["severity"], r["severity_rank"]) for r in rows] == [(s.value, s.rank) for s in Severity]
 
     def test_the_calendar_is_iso(self, database: Database):
-        prefix = "" if database.engine.name == "duckdb" else f"[{database.settings.schema_name}]."
+        prefix = f"[{database.settings.schema_name}]." if database.engine.name == "mssql" else ""
         rows = {r["date_key"]: r for r in database.engine.fetch_all(
             f"SELECT * FROM {prefix}dim_date WHERE date_key IN ('2000-01-01', '2026-03-01', '2027-01-01', '2049-12-31')")}
         assert len(rows) == 4
@@ -185,7 +187,7 @@ class TestTheCatalogs:
     def test_a_changed_limit_makes_a_new_version_and_closes_the_old_one(self, database: Database):
         database._sync_catalogs({"K1": {"days": 30}})
         assert database.rule_versions()["K1"] == 2 and database.rule_versions()["K2"] == 1
-        prefix = "" if database.engine.name == "duckdb" else f"[{database.settings.schema_name}]."
+        prefix = f"[{database.settings.schema_name}]." if database.engine.name == "mssql" else ""
         k1 = database.engine.fetch_all(f"SELECT rule_version, parameters, valid_to FROM {prefix}dim_rule WHERE rule_id = 'K1' ORDER BY rule_version")
         assert [json.loads(r["parameters"]) for r in k1] == [{"days": 60}, {"days": 30}]
         assert k1[0]["valid_to"] is not None and k1[1]["valid_to"] is None
@@ -314,7 +316,7 @@ class TestSyncRecordsEvents:
 
 
 def _rows(database: Database, query: str) -> list[dict]:
-    prefix = "" if database.engine.name == "duckdb" else f"[{database.settings.schema_name}]."
+    prefix = f"[{database.settings.schema_name}]." if database.engine.name == "mssql" else ""
     return database.engine.fetch_all(query.replace("{p}", prefix))
 
 

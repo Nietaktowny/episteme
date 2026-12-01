@@ -10,7 +10,8 @@ from episteme.database.engine import _ENGINES, DatabaseEngine, create_engine
 
 # Contract tests run against every registered engine. A new engine only has to be
 # added to _ENGINES and given a connection URL here to be tested the same way.
-ENGINE_URLS = {DatabaseEngineName.DUCKDB: ":memory:", DatabaseEngineName.MSSQL: "mssql_shared_url"}
+ENGINE_URLS = {DatabaseEngineName.DUCKDB: ":memory:", DatabaseEngineName.MSSQL: "mssql_shared_url",
+               DatabaseEngineName.POSTGRES: "postgres_shared_url"}
 """A URL, or the name of the fixture that gives one (the engines that need a server)."""
 
 
@@ -27,6 +28,7 @@ TEXT_TYPE = {DatabaseEngineName.MSSQL: "NVARCHAR(100)"}
 DELETE_RETURNING = {
     DatabaseEngineName.DUCKDB: "DELETE FROM items WHERE id < $limit RETURNING id",
     DatabaseEngineName.MSSQL: "DELETE FROM items OUTPUT deleted.id WHERE id < $limit",
+    DatabaseEngineName.POSTGRES: "DELETE FROM items WHERE id < $limit RETURNING id",
 }
 """A DELETE that gives back the rows it deleted."""
 
@@ -34,7 +36,7 @@ DELETE_RETURNING = {
 def url_of(request: pytest.FixtureRequest, name: DatabaseEngineName) -> str:
     """The test URL of an engine."""
     url = ENGINE_URLS[name]
-    return request.getfixturevalue(url) if url.startswith("mssql") else url
+    return request.getfixturevalue(url) if url.endswith("_url") else url
 
 
 @pytest.fixture(params=sorted(_ENGINES), ids=str)
@@ -45,6 +47,8 @@ def engine(request: pytest.FixtureRequest):
     yield engine
     if name == DatabaseEngineName.MSSQL:  # the database is shared: leave it empty for the next test
         engine.execute_script(DROP_ALL_TABLES)
+    elif name == DatabaseEngineName.POSTGRES:
+        engine.execute_script(f'DROP SCHEMA "{engine.schema}" CASCADE')
     engine.close()
 
 

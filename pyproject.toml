@@ -32,6 +32,15 @@ mssql = [
     "mssql-python>=1.17.0",
     "pyarrow>=26.0.1",
 ]
+postgres = [
+    "psycopg[binary]>=3.3.9",
+    "pyarrow>=26.0.1",
+]
+atlas = [
+    "boto3>=1.44.16",
+    "psycopg[binary]>=3.3.9",
+    "pyarrow>=26.0.1",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.4,<0.14.0"]

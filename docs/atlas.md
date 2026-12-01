@@ -1,0 +1,89 @@
+# Episteme on Atlas
+
+On [Atlas](https://github.com/Nietaktowny/atlas-template-container/blob/main/docs/atlas.md) Episteme is not a
+running server. It is two scheduled jobs that fill a PostgreSQL database, which your own CLI and TUI read.
+`deploy/atlas-app.yaml` is the non-secret draft. Nothing has been published or deployed yet.
+
+## What the jobs do
+
+| Job | When | What |
+|---|---|---|
+| `sync` | hourly, at :07 | Downloads the notes and the Anki collection, syncs both, runs the health check, sends alerts |
+| `snapshot` | Sunday 22:37 | Syncs the notes and stores a [snapshot](snapshots.md) in the app's `snapshots` bucket |
+
+Run them as `python -m episteme.cli.atlas sync|snapshot|health`. A job exits with an error if anything in it
+failed, so a failed job shows in Atlas.
+
+## Where the data comes from
+
+| Source | Published by | Read as |
+|---|---|---|
+| `vault` bucket of `obsidian-vault` | ObsidianVault 1.2.0 or newer | The notes (`.md` only) |
+| `collection` bucket of `anki-collection` | AnkiCollection | `collection.anki2` |
+
+Atlas grants Episteme **read** access to both. **Episteme on Atlas never writes to the vault or to Anki.**
+Creating notes and adding, changing or deleting tasks stay on your laptop, on your own vault; Obsidian Sync
+carries them to ObsidianVault, and the next sync picks them up.
+
+Every downloaded file is checked against the publisher's SHA-256. A job refuses a vault copy that:
+
+- was last published more than 6 hours ago (ObsidianVault is not in step with Obsidian);
+- holds fewer than 100 notes (`ATLAS_MINIMUM_NOTES`): syncing it would record the others as deleted;
+- has no file times (an older ObsidianVault).
+
+**File times.** A note's modification time is the one ObsidianVault publishes. Its `created_at` is set to the
+same time (`OBSIDIAN__FILE_CREATED_FROM=mtime`), because a downloaded file's own ctime is the moment of the
+download. A note's semantic creation date is, as always, `created` in its frontmatter. Rules that use file
+times are only as good as the times Obsidian Sync keeps on the vault app's disk.
+
+## Settings
+
+Atlas provides `DATABASE_URL`, `S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+`OBSIDIAN_VAULT_S3_BUCKET_VAULT`, `ANKI_COLLECTION_S3_BUCKET_COLLECTION` and `S3_BUCKET_SNAPSHOTS`. The
+runner turns them into Episteme's settings. Set `ALERTS__SINKS` and the other Episteme settings as usual, as
+sealed secrets if they hold a token. `HEARTBEAT_URL` (sealed, optional) is an Atlas check-in: only `sync`
+reports to it, success or failure.
+
+Job logs name notes when something about them goes wrong. Atlas shows logs only to its owner.
+
+## Your laptop
+
+The jobs are the **only** thing that should sync into this database. A sync from the laptop would read file
+times differently from the jobs and make every note look changed.
+
+1. In the Atlas console, make the database public and add an external user with **write** access. Episteme
+   needs to write its rule catalog and the actions it takes; it does not need to create anything.
+2. Install the driver: `uv sync --extra postgres`.
+3. In `.env`:
+
+        DATA__ENGINE=postgres
+        DATA__URL=postgresql://<user>@<host>:5432/<database>?sslmode=verify-full&sslrootcert=system
+        DATA__PASSWORD=<password>
+        DATA__SCHEMA=episteme
+        SCHEDULER__ENABLED=false
+
+   Use the host, port and TLS options that the console shows for the user; do not weaken certificate
+   verification to make a connection work.
+
+Use `overview`, `health`, `tasks list`, `db sql` and the TUI as before. **Do not run `sync`.** Task and note
+commands write to your local vault; their effect appears in the database after the next Atlas sync.
+
+A new version of Episteme with a new migration must reach Atlas first: the external user cannot migrate.
+
+## First deployment
+
+1. Deploy ObsidianVault 1.2.0, and check that its manifest has `mtimeMs`.
+2. Publish the image. Create the app with the digest, the `snapshots` bucket, a database `main`, a paused
+   check-in and no schedule running yet.
+3. Grant read access to the two source buckets.
+4. Run `sync` once by hand. The first sync records everything as discovered, and raises no alerts for what
+   was already wrong. Run it again: it should report no changes unless you edited something in between.
+5. Compare note, task and card counts with your laptop. Then let the schedules run and unpause the check-in.
+
+The current Azure SQL database is not migrated: Episteme starts again from the sources.
+
+## Not yet verified
+
+Anything on Atlas itself: the managed database, TLS from the laptop, the bucket grants, memory with the real
+data, and database backup and restore. Locally the image ran both jobs against PostgreSQL 18 with generated
+data (a large generated vault and collection), peaking at about 180 MiB.

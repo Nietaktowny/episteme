@@ -1,0 +1,257 @@
+"""Run Episteme as scheduled jobs on Atlas: ``python -m episteme.cli.atlas sync|snapshot|health``.
+
+On Atlas the vault and the Anki collection are not folders on this machine. Other apps publish read-only
+copies of them to S3 buckets: ObsidianVault the notes, AnkiCollection a snapshot of ``collection.anki2``.
+A job downloads what it needs into a temporary folder, checks every file against the publisher's
+checksums, and runs Episteme on it. **Nothing is ever written back to the vault or to Anki.**
+
+The environment Atlas provides is turned into Episteme's settings:
+
+* ``DATABASE_URL`` is the PostgreSQL database (unless ``DATA__URL`` is set).
+* ``OBSIDIAN_VAULT_S3_BUCKET_VAULT`` and ``ANKI_COLLECTION_S3_BUCKET_COLLECTION`` are the source buckets.
+* ``S3_BUCKET_SNAPSHOTS`` is this app's own bucket, where snapshots go.
+* ``HEARTBEAT_URL``, if set, gets a check-in after a successful sync, and a failure report otherwise.
+
+It needs the ``atlas`` extra (``uv sync --extra atlas``).
+"""
+
+import hashlib
+import json
+import logging
+import os
+import sys
+import tempfile
+import time
+import urllib.request
+from collections.abc import Callable, MutableMapping
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+logger = logging.getLogger("episteme.cli.atlas")
+
+MANIFEST = ".atlas-sync/manifest.json"
+NOTE_SUFFIX = ".md"
+DOWNLOADS_AT_ONCE = 8  # one note at a time would take minutes over a network with any delay
+
+
+class SourceError(RuntimeError):
+    """A published copy is missing, incomplete, stale or does not match its checksums."""
+
+
+def _manifest(s3: Any, bucket: str) -> dict[str, Any]:
+    try:
+        manifest = json.loads(s3.get_object(Bucket=bucket, Key=MANIFEST)["Body"].read())
+    except Exception as error:
+        raise SourceError(f"The manifest of bucket '{bucket}' cannot be read ({type(error).__name__}).") from error
+    if manifest.get("version") != 1:
+        raise SourceError(f"The manifest of bucket '{bucket}' has an unknown version.")
+    return manifest
+
+
+def _fetch(s3: Any, bucket: str, key: str, expected_sha256: str) -> bytes | None:
+    """An object's bytes, or ``None`` if they are not what the manifest says (it changed under us)."""
+    try:
+        data = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+    except Exception as error:
+        if getattr(error, "response", {}).get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+            return None
+        raise
+    return data if hashlib.sha256(data).hexdigest() == expected_sha256 else None
+
+
+def _safe_relative(key: str) -> PurePosixPath:
+    path = PurePosixPath(key)
+    if path.is_absolute() or ".." in path.parts or "\\" in key or "\0" in key or not path.parts:
+        raise SourceError("The vault manifest names a file outside the vault.")
+    return path
+
+
+def fetch_vault(s3: Any, bucket: str, destination: Path, minimum_notes: int = 100,
+                max_age: timedelta = timedelta(hours=6), attempts: int = 3,
+                sleep: Callable[[float], None] | None = None, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> int:
+    """Download the notes of the published vault into the empty folder ``destination``.
+
+    Each note gets the modification time the vault app published, so that its age is the note's and not the
+    download's. A copy that changes while it is read is read again from its new manifest.
+
+    Args:
+        s3: A boto3 S3 client.
+        bucket: The vault bucket.
+        destination: An empty or not yet existing folder.
+        minimum_notes: Fewer notes than this is taken to be a broken publication, not a vault that shrank:
+            syncing it would record the missing notes as deleted.
+        max_age: The publisher rewrites its manifest while it is in step with Obsidian. An older one means
+            it has stopped, and syncing it would report stale notes as current.
+
+    Returns:
+        The number of notes downloaded.
+
+    Raises:
+        SourceError: If the publication is stale, too small, lacks file times or never matches its checksums.
+    """
+    for attempt in range(1, attempts + 1):
+        manifest = _manifest(s3, bucket)
+        age = now() - datetime.fromisoformat(manifest["updatedAt"].replace("Z", "+00:00"))
+        if age > max_age:
+            raise SourceError(f"The vault copy was last published {age.total_seconds() / 3600:.1f} hours ago: "
+                              "check the ObsidianVault app.")
+        notes = {key: entry for key, entry in manifest["files"].items() if key.lower().endswith(NOTE_SUFFIX)}
+        if len(notes) < minimum_notes:
+            raise SourceError(f"The vault copy holds {len(notes)} notes, fewer than the minimum of {minimum_notes}.")
+        if any("mtimeMs" not in entry for entry in notes.values()):
+            raise SourceError("The vault copy has no file times: update ObsidianVault to 1.2.0 or newer.")
+        # Every name is checked before anything is written.
+        targets = {key: destination.joinpath(*_safe_relative(key).parts) for key in notes}
+
+        def download(key: str) -> bool:
+            data = _fetch(s3, bucket, key, notes[key]["sha256"])
+            if data is None:
+                return False
+            targets[key].parent.mkdir(parents=True, exist_ok=True)
+            targets[key].write_bytes(data)
+            nanoseconds = int(notes[key]["mtimeMs"]) * 1_000_000
+            os.utime(targets[key], ns=(nanoseconds, nanoseconds))
+            return True
+
+        with ThreadPoolExecutor(DOWNLOADS_AT_ONCE) as pool:
+            complete = all(list(pool.map(download, notes)))
+        if complete:
+            # A note deleted between two attempts must not survive from the first one.
+            for stale in destination.rglob(f"*{NOTE_SUFFIX}"):
+                if stale.relative_to(destination).as_posix() not in notes:
+                    stale.unlink()
+            return len(notes)
+        logger.warning("The vault copy changed while it was read (attempt %d of %d).", attempt, attempts)
+        (sleep or time.sleep)(20 * attempt)
+    raise SourceError("The vault copy kept changing, or does not match its checksums.")
+
+
+def fetch_collection(s3: Any, bucket: str, destination: Path, attempts: int = 3,
+                     sleep: Callable[[float], None] | None = None) -> str:
+    """Download the published Anki collection to the file ``destination``.
+
+    The publisher uploads it only when it changes, so an old publication is not a problem.
+
+    Returns:
+        When it was published.
+
+    Raises:
+        SourceError: If it cannot be read or never matches its checksum.
+    """
+    for attempt in range(1, attempts + 1):
+        manifest = _manifest(s3, bucket)
+        data = _fetch(s3, bucket, manifest["key"], manifest["sha256"])
+        if data is not None:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(data)
+            return manifest["publishedAt"]
+        logger.warning("The Anki copy changed while it was read (attempt %d of %d).", attempt, attempts)
+        (sleep or time.sleep)(10 * attempt)
+    raise SourceError("The Anki copy does not match its checksum.")
+
+
+def configure(environment: MutableMapping[str, str], work: Path) -> None:
+    """Turn the environment Atlas provides into Episteme's settings, for this run.
+
+    Examples:
+        >>> env = {"DATABASE_URL": "postgresql://u:p@db/main", "ANKI_COLLECTION_S3_BUCKET_COLLECTION": "b"}
+        >>> configure(env, Path("/tmp/work"))
+        >>> env["DATA__ENGINE"], env["DATA__URL"], env["OBSIDIAN__FILE_CREATED_FROM"]
+        ('postgres', 'postgresql://u:p@db/main', 'mtime')
+        >>> env["ANKI__COLLECTION_PATH"]
+        '/tmp/work/anki/collection.anki2'
+    """
+    if environment.get("DATABASE_URL"):
+        environment.setdefault("DATA__ENGINE", "postgres")
+        environment.setdefault("DATA__URL", environment["DATABASE_URL"])
+    environment["OBSIDIAN__VAULT_ROOT"] = str(work / "vault")
+    environment["OBSIDIAN__FILE_CREATED_FROM"] = "mtime"
+    environment.setdefault("SCHEDULER__ENABLED", "false")  # Atlas schedules the jobs
+    if environment.get("ANKI_COLLECTION_S3_BUCKET_COLLECTION"):
+        environment["ANKI__COLLECTION_PATH"] = str(work / "anki" / "collection.anki2")
+
+
+def s3_client(environment: MutableMapping[str, str]) -> Any:
+    import boto3
+    from botocore.config import Config
+
+    return boto3.client(
+        "s3", endpoint_url=environment["S3_ENDPOINT"], region_name=environment.get("AWS_REGION", "garage"),
+        aws_access_key_id=environment["AWS_ACCESS_KEY_ID"], aws_secret_access_key=environment["AWS_SECRET_ACCESS_KEY"],
+        config=Config(s3={"addressing_style": "path"}, request_checksum_calculation="when_required",
+                      response_checksum_validation="when_required"),
+    )
+
+
+def check_in(url: str, ok: bool, message: str) -> None:
+    """Tell the Atlas check-in how the run went; a check-in that fails does not fail the run."""
+    if not url:
+        return
+    target = url.rstrip("/") + ("" if ok else "/fail")
+    try:
+        urllib.request.urlopen(urllib.request.Request(target, data=message.encode(), method="POST"), timeout=10).close()  # noqa: S310
+    except Exception:
+        logger.warning("The Atlas check-in failed.")
+
+
+def run(command: str, environment: MutableMapping[str, str], work: Path, s3: Any) -> str:
+    """Run one job. Returns a one-line summary; raises if the job did not fully succeed."""
+    from episteme import Episteme
+
+    configure(environment, work)
+    if command in ("sync", "snapshot"):
+        started = time.perf_counter()
+        notes = fetch_vault(s3, environment["OBSIDIAN_VAULT_S3_BUCKET_VAULT"], work / "vault",
+                            minimum_notes=int(environment.get("ATLAS_MINIMUM_NOTES", "100")))
+        logger.info("Downloaded %d notes in %.1f s.", notes, time.perf_counter() - started)
+    if command == "sync" and environment.get("ANKI_COLLECTION_S3_BUCKET_COLLECTION"):
+        published = fetch_collection(s3, environment["ANKI_COLLECTION_S3_BUCKET_COLLECTION"],
+                                     work / "anki" / "collection.anki2")
+        logger.info("Downloaded the Anki collection published %s.", published)
+
+    episteme = Episteme()
+    try:
+        if command == "sync":
+            result = episteme.sync()
+            if not result.ok:
+                raise RuntimeError(f"Sync failed: {', '.join(result.failed)}")
+            return f"sync: {result.changed} change(s) in {result.duration_seconds:.1f} s"
+        if command == "snapshot":
+            snapshot = episteme.snapshot(overwrite=True)
+            key = f"snapshots/{snapshot.path.name}"
+            s3.upload_file(str(snapshot.path), environment["S3_BUCKET_SNAPSHOTS"], key)
+            return f"snapshot: {snapshot.notes} note(s) stored as {key}"
+        health = episteme.check_health()
+        if health.delivery_failed:
+            raise RuntimeError(f"{health.delivery_failed} alert(s) could not be delivered")
+        return f"health: {health.findings} found, {health.opened} opened, {health.resolved} resolved"
+    finally:
+        episteme.data.close()
+
+
+def main(argv: list[str] | None = None, environment: MutableMapping[str, str] | None = None, s3: Any = None) -> int:
+    arguments = sys.argv[1:] if argv is None else argv
+    environment = os.environ if environment is None else environment
+    if len(arguments) != 1 or arguments[0] not in ("sync", "snapshot", "health"):
+        print("usage: python -m episteme.cli.atlas sync|snapshot|health", file=sys.stderr)
+        return 2
+    command = arguments[0]
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    # Only a sync reports to the check-in: it is what has to happen regularly.
+    heartbeat = environment.get("HEARTBEAT_URL", "") if command == "sync" else ""
+    try:
+        with tempfile.TemporaryDirectory(prefix="episteme-") as folder:
+            summary = run(command, environment, Path(folder), s3 or s3_client(environment))
+    except Exception as error:
+        logger.error("%s failed: %s: %s", command, type(error).__name__, error)
+        check_in(heartbeat, False, f"{command} failed: {type(error).__name__}")
+        return 1
+    logger.info("%s", summary)
+    check_in(heartbeat, True, summary)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

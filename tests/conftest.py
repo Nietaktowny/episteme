@@ -4,6 +4,7 @@ import pytest
 from rich.console import Console
 
 from mssql_server import mssql_server, mssql_shared_url, mssql_url  # noqa: F401 - fixtures of the mssql engine
+from postgres_server import postgres_server, postgres_shared_url, postgres_url  # noqa: F401 - fixtures of the postgres engine
 
 
 @pytest.fixture

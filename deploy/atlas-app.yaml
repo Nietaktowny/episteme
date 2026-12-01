@@ -1,0 +1,37 @@
+# Non-secret draft. Atlas adds the PostgreSQL database (with its sealed password), the bucket key,
+# the grants and the sealed HEARTBEAT_URL through the console.
+apiVersion: atlas.wmytych.dev/v1alpha1
+kind: App
+metadata:
+  name: episteme
+spec:
+  template: container
+  source:
+    repository: github.com/Nietaktowny/episteme
+  image: ghcr.io/nietaktowny/episteme:0.2.0
+  deploymentProfile: jobs
+  replicas: 0
+  jobs:
+    - name: sync
+      schedule: '7 * * * *'
+      timezone: Europe/Warsaw
+      command: [python, -m, episteme.cli.atlas, sync]
+      timeout: 15m
+      concurrency: Forbid
+    - name: snapshot
+      schedule: '37 22 * * 0'
+      timezone: Europe/Warsaw
+      command: [python, -m, episteme.cli.atlas, snapshot]
+      timeout: 15m
+      concurrency: Forbid
+  buckets:
+    - {name: snapshots, size: 256Mi}
+  useBuckets:
+    - {app: obsidian-vault, bucket: vault}
+    - {app: anki-collection, bucket: collection}
+  env:
+    TZ: Europe/Warsaw
+    ANKI__TIMEZONE: Europe/Warsaw
+    DATA__SCHEMA: episteme
+  egress: {internet: true, ports: [443]} # Only the Atlas check-in.
+  resources: {cpu: 100m, memory: 512Mi}

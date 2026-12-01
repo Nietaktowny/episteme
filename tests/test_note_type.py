@@ -227,12 +227,14 @@ class TestScanningAVault:
 # ------------------------------------------------------------------------------------ what the database stores
 
 
-@pytest.fixture(params=["duckdb", "mssql"])
+@pytest.fixture(params=["duckdb", "mssql", "postgres"])
 def open_database(request: pytest.FixtureRequest, tmp_path: Path):
     """A function that opens the database of the engine under test, empty on its first call, the same one after."""
     opened: list[Database] = []
     if request.param == "duckdb":
         settings = DataSettings(url=str(tmp_path / "t.duckdb"))
+    elif request.param == "postgres":
+        settings = DataSettings(engine="postgres", url=request.getfixturevalue("postgres_url"))
     else:
         settings = DataSettings(engine="mssql", url=request.getfixturevalue("mssql_url"), create_database=True)
 
@@ -251,7 +253,7 @@ def open_database(request: pytest.FixtureRequest, tmp_path: Path):
 def query(database: Database, sql: str) -> list[dict]:
     """Run SQL written for DuckDB; on SQL Server the tables and views are in the schema of Episteme, so name it."""
     schema = getattr(database.engine, "schema", None)
-    if schema:
+    if schema and database.engine.name == "mssql":  # PostgreSQL finds the schema on its search path
         sql = re.sub(r"\bFROM (\w+)", rf"FROM [{schema}].\1", sql)
     return database.engine.fetch_all(sql)
 
