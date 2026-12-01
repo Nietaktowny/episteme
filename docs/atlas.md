@@ -92,8 +92,11 @@ app's bucket. A laptop connected as the external write user with `sslmode=verify
 the schema, and read counts that matched the sources. The check-in reported up. The database reported
 continuous archiving and a successful backup.
 
+The `sync` schedule then started a run itself, at 16:07 Warsaw time. It succeeded with no changes, and the
+check-in recorded the success. It did not exercise a scheduled run that writes changes.
+
 ## Not yet verified
 
-A run started by the schedule itself, alert delivery (no sinks are configured), the CLI's write commands and
-the TUI against the Atlas database, and restoring a database backup. The first backup was taken before the
+A `snapshot` run started by its schedule, alert delivery (no sinks are configured), the CLI's write commands
+and the TUI against the Atlas database, and restoring a database backup. The first backup was taken before the
 first sync.
