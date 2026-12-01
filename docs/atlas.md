@@ -3,7 +3,7 @@
 On [Atlas](https://github.com/Nietaktowny/atlas-template-container/blob/main/docs/atlas.md) Episteme is not a
 running server. It is two scheduled jobs that fill a PostgreSQL database, which your own CLI and TUI read.
 `deploy/atlas-app.yaml` is the non-secret draft. Version 0.2.0 was deployed on 2026-12-01.
-Version 0.3.0 hands the schema to Atlas's Flyway; see [Migrations](#migrations).
+Version 0.3.0, deployed the same day, hands the schema to Atlas's Flyway; see [Migrations](#migrations).
 
 ## What the jobs do
 
@@ -116,6 +116,13 @@ continuous archiving and a successful backup.
 
 The `sync` schedule then started a run itself, at 16:07 Warsaw time. It succeeded with no changes, and the
 check-in recorded the success. It did not exercise a scheduled run that writes changes.
+
+**Flyway (0.3.0).** With the old schema still there, Flyway refused it, and after Argo CD's five retries both
+jobs were still on 0.2.0 and the database was unchanged. With the schema emptied, Flyway applied all 18
+migrations, the jobs moved to 0.3.0, a `sync` run by hand rebuilt the data (the next one reported no changes),
+note, task and card counts matched the first deployment, and the external laptop user opened the database.
+The next `sync` started by its schedule, at 17:07 Warsaw time,
+succeeded on 0.3.0 with no changes. A migration that fails part way through a new script was not tried on Atlas.
 
 ## Not yet verified
 

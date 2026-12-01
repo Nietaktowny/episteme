@@ -8,8 +8,7 @@ spec:
   template: container
   source:
     repository: github.com/Nietaktowny/episteme
-  # Set to the 0.3.0 digest when published; 0.2.0 does not know DATA__MIGRATIONS.
-  image: ghcr.io/nietaktowny/episteme:0.3.0
+  image: ghcr.io/nietaktowny/episteme:0.3.0@sha256:53bc2366afb8b46112ff684d58a6d468b423e008ed7f4fd1a776c622fe4b227c
   deploymentProfile: jobs
   replicas: 0
   jobs:
