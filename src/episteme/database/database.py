@@ -79,7 +79,7 @@ class Database:
         self.rule_parameters: dict[str, dict[str, Any]] = {rule: dict(limits) for rule, limits in (rule_parameters or {}).items()}
         self.engine = engine if engine is not None else create_engine(settings)
         self.queries = QueryStore(self.engine.sql_dir / "queries", self.engine.render)
-        self.migrations = Migrations(self.engine, self.queries)
+        self.migrations = Migrations(self.engine, self.queries, require_flyway=settings.migrations == "flyway")
         try:
             self.migrations.migrate()
             self._sync_catalogs(self.rule_parameters)

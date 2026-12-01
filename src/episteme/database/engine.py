@@ -63,6 +63,14 @@ class DatabaseEngine(ABC):
         """
         return sql
 
+    def flyway_history(self) -> list[Row] | None:
+        """The migrations Flyway recorded in this database, or ``None`` if Flyway does not migrate it.
+
+        Only the PostgreSQL engine looks for them. Rows have the fields of
+        :class:`~episteme.models.database.AppliedMigration`; the checksum is Flyway's own.
+        """
+        return None
+
     @abstractmethod
     def execute(self, sql: str, params: Params | None = None) -> None:
         """Run one statement, discarding any result."""

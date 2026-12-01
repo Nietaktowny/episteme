@@ -15,7 +15,7 @@ import pytest
 from anki_collection import WARSAW, sample_collection
 from test_events import LATEST_SCHEMA
 from episteme.anki import AnkiSnapshot
-from episteme.database import Database
+from episteme.database import Database, MigrationError
 from episteme.database._postgres import PostgresEngine, connection_url, is_transient, translate
 from episteme.database.engine import create_engine
 from episteme.obsidian import ObsidianVault
@@ -31,6 +31,10 @@ def settings_for(url: str, **kwargs) -> DataSettings:
 
 
 class TestConfiguration:
+    def test_engines_without_flyway_cannot_require_it(self):
+        with pytest.raises(MigrationError, match="Flyway has not migrated this database"):
+            Database(DataSettings(url=":memory:", migrations="flyway"))
+
     def test_the_engine_is_selectable(self):
         assert DataSettings(engine="postgres").engine is DatabaseEngineName.POSTGRES
 
@@ -123,6 +127,77 @@ class TestConnection:
         password = postgres_url.split(":")[2].split("@")[0]
         with Database(settings_for(postgres_url)) as database:
             assert password not in str(database.overview().database)
+
+
+def hand_over_to_flyway(database: Database) -> None:
+    """Make a migrated database look as Flyway leaves one: its history table (with the row it adds for creating the
+    schema, and checksums of its own) instead of the runner's."""
+    database.engine.execute_script(
+        """
+        CREATE TABLE flyway_schema_history (
+            installed_rank INTEGER PRIMARY KEY, version VARCHAR(50), description VARCHAR(200) NOT NULL,
+            type VARCHAR(20) NOT NULL, script VARCHAR(1000) NOT NULL, checksum INTEGER, installed_by VARCHAR(100) NOT NULL,
+            installed_on TIMESTAMP NOT NULL DEFAULT now(), execution_time INTEGER NOT NULL, success BOOLEAN NOT NULL);
+        INSERT INTO flyway_schema_history
+            VALUES (0, NULL, '<< Flyway Schema Creation >>', 'SCHEMA', '"episteme"', NULL, 'owner', now(), 0, TRUE);
+        INSERT INTO flyway_schema_history
+            SELECT installed_rank, version, description, 'SQL', script, -installed_rank, 'owner', installed_on, execution_time_ms, TRUE
+            FROM schema_history;
+        DROP TABLE schema_history;
+        """
+    )
+
+
+class TestADatabaseFlywayMigrates:
+    @pytest.fixture
+    def flyway_url(self, postgres_url: str) -> str:
+        with Database(settings_for(postgres_url)) as database:
+            hand_over_to_flyway(database)
+        return postgres_url
+
+    def change(self, url: str, statement: str) -> None:
+        engine = create_engine(settings_for(url))
+        try:
+            engine.execute(statement)
+        finally:
+            engine.close()
+
+    @pytest.mark.parametrize("mode", ["auto", "flyway"])
+    def test_flyway_history_is_the_only_one(self, flyway_url: str, mode: str):
+        with Database(settings_for(flyway_url, migrations=mode)) as database:
+            assert database.schema_version == LATEST_SCHEMA
+            assert database.migrations.pending() == [] and database.migrations.migrate() == []
+            database.migrations.validate()  # Flyway's checksums are not ours and are left to Flyway
+            assert "schema_history" not in database.tables()
+
+    @pytest.mark.parametrize("mode", ["auto", "flyway"])
+    def test_a_database_flyway_has_not_caught_up_is_refused_not_migrated(self, flyway_url: str, mode: str):
+        self.change(flyway_url, f"DELETE FROM flyway_schema_history WHERE version = '{LATEST_SCHEMA}'")
+        with pytest.raises(MigrationError, match=f"lacks migration\\(s\\) {LATEST_SCHEMA}"):
+            Database(settings_for(flyway_url, migrations=mode))
+
+    def test_a_newer_database_is_refused(self, flyway_url: str):
+        self.change(flyway_url, "INSERT INTO flyway_schema_history VALUES (99, '999', 'later', 'SQL', 'V999__later.sql', 1, 'owner', now(), 1, TRUE)")
+        with pytest.raises(MigrationError, match="the database is newer"):
+            Database(settings_for(flyway_url))
+
+    def test_another_schemas_flyway_history_does_not_count(self, flyway_url: str):
+        with Database(settings_for(flyway_url, schema="other")) as other:
+            assert "schema_history" in other.tables()
+
+    def test_flyway_mode_never_migrates(self, postgres_url: str):
+        with pytest.raises(MigrationError, match="Flyway has not migrated this database"):
+            Database(settings_for(postgres_url, migrations="flyway"))
+        engine = create_engine(settings_for(postgres_url))
+        try:
+            assert engine.fetch_one("SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = 'episteme'") == {"n": 0}
+        finally:
+            engine.close()
+
+    def test_no_script_holds_a_flyway_placeholder(self):
+        """Flyway would try to fill in ``${...}``; Episteme's own runner would not."""
+        scripts = PostgresEngine.sql_dir.fget(object.__new__(PostgresEngine)).joinpath("migrations")
+        assert [s.name for s in scripts.iterdir() if s.name.endswith(".sql") and "${" in s.read_text(encoding="utf-8")] == []
 
 
 class TestAnExternalUserOfTheDatabase:

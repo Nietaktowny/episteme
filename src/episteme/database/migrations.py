@@ -6,6 +6,10 @@ every applied script in the ``schema_history`` table, refuses to run when the
 history and the scripts disagree, and applies each pending script in its own
 transaction together with its history row.
 
+A database may instead be migrated by Flyway (PostgreSQL, as on Atlas). Then the
+runner applies nothing: it reads Flyway's history and refuses to run unless every
+script is applied and no unknown one is. Checksums are Flyway's to check.
+
 Not supported (yet): repeatable (``R__``) and undo (``U__``) scripts.
 """
 
@@ -28,6 +32,7 @@ class Migrations:
             folder holds the scripts.
         queries: Queries of the engine; the runner uses ``history_create``,
             ``history_list`` and ``history_insert``.
+        require_flyway: Never apply migrations; the database must have Flyway's history.
 
     Examples:
         >>> from episteme.settings import DataSettings
@@ -44,9 +49,10 @@ class Migrations:
         >>> engine.close()
     """
 
-    def __init__(self, engine: DatabaseEngine, queries: QueryStore):
+    def __init__(self, engine: DatabaseEngine, queries: QueryStore, require_flyway: bool = False):
         self.engine = engine
         self.queries = queries
+        self.require_flyway = require_flyway
 
     def available(self) -> list[Migration]:
         """The migration scripts found for the engine, ordered by version.
@@ -74,10 +80,26 @@ class Migrations:
         return sorted(migrations.values(), key=lambda migration: migration.version_key)
 
     def applied(self) -> list[AppliedMigration]:
-        """The migrations recorded in the database's schema history, in the order they were applied."""
-        self.engine.execute(self.queries["history_create"])
-        rows = self.engine.fetch_all(self.queries["history_list"])
-        return [AppliedMigration.model_validate(row) for row in rows]
+        """The migrations recorded in the database's schema history, in the order they were applied.
+
+        Raises:
+            MigrationError: If Flyway is required and has no history in the database.
+        """
+        return self._history()[0]
+
+    def _history(self) -> tuple[list[AppliedMigration], bool]:
+        """The applied migrations, and whether Flyway is the one applying them."""
+        rows = self.engine.flyway_history()
+        by_flyway = rows is not None
+        if rows is None:
+            if self.require_flyway:
+                raise MigrationError(
+                    "DATA__MIGRATIONS=flyway, but Flyway has not migrated this database (no flyway_schema_history "
+                    "table in Episteme's schema). Episteme will not migrate it itself."
+                )
+            self.engine.execute(self.queries["history_create"])
+            rows = self.engine.fetch_all(self.queries["history_list"])
+        return [AppliedMigration.model_validate(row) for row in rows], by_flyway
 
     def current_version(self) -> str | None:
         """Version of the latest applied migration, or ``None`` if none was applied."""
@@ -92,9 +114,9 @@ class Migrations:
         Raises:
             MigrationError: If the history and the scripts disagree (see :meth:`validate`).
         """
-        applied = self.applied()
+        applied, by_flyway = self._history()
         available = self.available()
-        self._validate(applied, available)
+        self._validate(applied, available, checksums=not by_flyway)
         applied_versions = {migration.version for migration in applied}
         return [migration for migration in available if migration.version not in applied_versions]
 
@@ -107,10 +129,11 @@ class Migrations:
                 modified after it was applied, or an unapplied script is older
                 than the latest applied one.
         """
-        self._validate(self.applied(), self.available())
+        applied, by_flyway = self._history()
+        self._validate(applied, self.available(), checksums=not by_flyway)
 
     @staticmethod
-    def _validate(applied: list[AppliedMigration], available: list[Migration]) -> None:
+    def _validate(applied: list[AppliedMigration], available: list[Migration], checksums: bool) -> None:
         scripts = {migration.version: migration for migration in available}
         for record in applied:
             migration = scripts.get(record.version)
@@ -119,7 +142,7 @@ class Migrations:
                     f"The database has migration {record.version} ('{record.description}') applied, "
                     "which this version of Episteme does not know: the database is newer."
                 )
-            if migration.checksum != record.checksum:
+            if checksums and migration.checksum != record.checksum:
                 raise MigrationError(
                     f"Migration {record.version} ('{record.script}') was modified after it was applied "
                     "(checksum mismatch)."
@@ -142,12 +165,21 @@ class Migrations:
         script. Scripts applied before the failure stay applied.
 
         Returns:
-            The migrations that were applied (empty if the database was up to date).
+            The migrations that were applied (empty if the database was up to date,
+            and always where Flyway migrates).
 
         Raises:
-            MigrationError: If the history and the scripts disagree.
+            MigrationError: If the history and the scripts disagree, or Flyway
+                migrates this database and has not applied every script.
         """
         pending = self.pending()
+        if self._history()[1]:
+            if pending:
+                raise MigrationError(
+                    f"Flyway migrates this database, and it lacks migration(s) {', '.join(m.version for m in pending)}. "
+                    "Deploy this version where Flyway runs before using it."
+                )
+            return []
         rank = len(self.applied())
         for migration in pending:
             rank += 1

@@ -234,6 +234,11 @@ class PostgresEngine(DatabaseEngine):
     def _admin(self, name: str) -> str:
         return self.sql_dir.joinpath("admin", f"{name}.sql").read_text(encoding="utf-8").strip()
 
+    def flyway_history(self) -> list[Row] | None:
+        if self.fetch_one(self._admin("flyway_missing"), {"name": f'"{self.schema}".flyway_schema_history'})["missing"]:
+            return None
+        return self.fetch_all(self._admin("flyway_history"))
+
     @staticmethod
     def _local_timezone() -> str:
         try:

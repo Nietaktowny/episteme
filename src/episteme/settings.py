@@ -209,6 +209,10 @@ class DataSettings(BaseModel):
             ``episteme`` by default. Everything of Episteme is created in it and qualified with it, so one database can hold
             several projects, each in its own schema. It is created if it does not exist (the login needs the ``CREATE SCHEMA``
             permission for that). DuckDB has no use for it and ignores it.
+        migrations: Who applies schema migrations (``DATA__MIGRATIONS``). ``auto`` (the default): where Flyway's history
+            table exists (PostgreSQL), Flyway migrates and Episteme only checks that the schema is up to date; otherwise
+            Episteme applies them itself. ``flyway``: Flyway must have migrated the database, and Episteme never does -
+            set this where Flyway runs before each version, such as on Atlas.
         create_database: Whether to create the database named in ``url`` when it does not exist (SQL Server
             engines). The login must be allowed to create databases (on Azure SQL: the ``dbmanager`` role or the
             server admin); if it is not, the engine carries on and connecting reports the missing database.
@@ -255,6 +259,8 @@ class DataSettings(BaseModel):
     create_database: bool = Field(False, description="Create the database named in the URL if it does not exist (SQL Server engines)")
     create_options: str = Field("", description="Options of CREATE DATABASE, e.g. (EDITION = 'GeneralPurpose', SERVICE_OBJECTIVE = 'GP_S_Gen5_1')")
     connect_timeout: int = Field(120, gt=0, description="Seconds a connection may take, retries included (Azure SQL serverless needs up to a minute to resume)")
+
+    migrations: Literal["auto", "flyway"] = Field("auto", description="Who migrates the schema: 'auto' leaves it to Flyway where Flyway's history exists and otherwise applies migrations itself; 'flyway' never applies them")
 
     @property
     def display_url(self) -> str:

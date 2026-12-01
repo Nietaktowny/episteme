@@ -8,7 +8,8 @@ spec:
   template: container
   source:
     repository: github.com/Nietaktowny/episteme
-  image: ghcr.io/nietaktowny/episteme:0.2.0@sha256:6a0c8e7c4ce56e1c373f2e587c3d8fdc464c23945f8e5621d623e86378337dea
+  # Set to the 0.3.0 digest when published; 0.2.0 does not know DATA__MIGRATIONS.
+  image: ghcr.io/nietaktowny/episteme:0.3.0
   deploymentProfile: jobs
   replicas: 0
   jobs:
@@ -33,5 +34,11 @@ spec:
     TZ: Europe/Warsaw
     ANKI__TIMEZONE: Europe/Warsaw
     DATA__SCHEMA: episteme
+    DATA__MIGRATIONS: flyway # Atlas runs Flyway before each version; the jobs never migrate.
+  migrate:
+    flyway:
+      database: main
+      schema: episteme
+      location: /app/src/episteme/database/sql/postgres/migrations
   egress: {internet: true, ports: [443]} # Only the Atlas check-in.
   resources: {cpu: 100m, memory: 512Mi}

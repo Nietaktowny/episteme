@@ -3,6 +3,7 @@
 On [Atlas](https://github.com/Nietaktowny/atlas-template-container/blob/main/docs/atlas.md) Episteme is not a
 running server. It is two scheduled jobs that fill a PostgreSQL database, which your own CLI and TUI read.
 `deploy/atlas-app.yaml` is the non-secret draft. Version 0.2.0 was deployed on 2026-12-01.
+Version 0.3.0 hands the schema to Atlas's Flyway; see [Migrations](#migrations).
 
 ## What the jobs do
 
@@ -35,6 +36,26 @@ Every downloaded file is checked against the publisher's SHA-256. A job refuses 
 same time (`OBSIDIAN__FILE_CREATED_FROM=mtime`), because a downloaded file's own ctime is the moment of the
 download. A note's semantic creation date is, as always, `created` in its frontmatter. Rules that use file
 times are only as good as the times Obsidian Sync keeps on the vault app's disk.
+
+## Migrations
+
+Atlas runs Flyway with the scripts in the image (`spec.migrate`, see `deploy/atlas-app.yaml`) before it moves the
+jobs to a new version. If a migration fails, the jobs stay on the old version and Atlas raises an alert. This
+needs an Atlas whose chart orders scheduled jobs after the migration and has `migrate.flyway.schema`.
+
+`DATA__MIGRATIONS=flyway` is set for the jobs, so they never migrate: they check that Flyway has applied every
+script they know, and nothing newer, and fail otherwise. Elsewhere the default, `auto`, does the same wherever
+Flyway's history table is (your laptop on the Atlas database), and applies migrations itself where it is not
+(DuckDB, Azure SQL, your own PostgreSQL).
+
+Flyway keeps its history in `flyway_schema_history` and checks that applied scripts were not edited. A script
+must not contain `${...}`, which Flyway would try to fill in.
+
+**Moving a database that Episteme 0.2.0 migrated.** Flyway refuses a schema that has tables but no Flyway
+history, and Atlas has no setting to adopt the old one. Suspend both jobs, empty the `episteme` schema (this
+deletes everything Episteme recorded, including the history of events), turn the migrations on together with the
+new image, run `sync` once and resume the jobs. Current notes, tasks and Anki data come back from the sources.
+An old job that runs while the schema is empty would migrate it itself again, which is why they are suspended.
 
 ## Settings
 
@@ -75,7 +96,8 @@ A new version of Episteme with a new migration must reach Atlas first: the exter
 
 ## First deployment
 
-1. Deploy ObsidianVault 1.2.0, and check that its manifest has `mtimeMs`.
+1. Deploy ObsidianVault 1.2.0, and check that its manifest has `mtimeMs`. Migrations (above) are part of the app's
+   declaration from the start.
 2. Publish the image. Create the app with the digest, the `snapshots` bucket, a database `main`, a paused
    check-in and no schedule running yet.
 3. Grant read access to the two source buckets.
