@@ -2,7 +2,7 @@
 
 On [Atlas](https://github.com/Nietaktowny/atlas-template-container/blob/main/docs/atlas.md) Episteme is not a
 running server. It is two scheduled jobs that fill a PostgreSQL database, which your own CLI and TUI read.
-`deploy/atlas-app.yaml` is the non-secret draft. Nothing has been published or deployed yet.
+`deploy/atlas-app.yaml` is the non-secret draft. Version 0.2.0 was deployed on 2026-12-01.
 
 ## What the jobs do
 
@@ -57,13 +57,16 @@ times differently from the jobs and make every note look changed.
 3. In `.env`:
 
         DATA__ENGINE=postgres
-        DATA__URL=postgresql://<user>@<host>:5432/<database>?sslmode=verify-full&sslrootcert=system
+        DATA__URL=postgresql://<user>@<host>:5432/<database>?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt
         DATA__PASSWORD=<password>
         DATA__SCHEMA=episteme
         SCHEDULER__ENABLED=false
 
-   Use the host, port and TLS options that the console shows for the user; do not weaken certificate
-   verification to make a connection work.
+   `sslrootcert` is your system's bundle of trusted certificates (the path above is Fedora's and Debian's).
+   The driver in `psycopg[binary]` brings its own OpenSSL, which may not find that bundle by itself, so
+   `sslrootcert=system` can fail with "certificate verify failed". Name the bundle; do not weaken
+   verification to make a connection work. TLS ends at the Atlas proxy, so inside the database
+   `pg_stat_ssl` shows these connections as unencrypted although your side is encrypted.
 
 Use `overview`, `health`, `tasks list`, `db sql` and the TUI as before. **Do not run `sync`.** Task and note
 commands write to your local vault; their effect appears in the database after the next Atlas sync.
@@ -82,8 +85,15 @@ A new version of Episteme with a new migration must reach Atlas first: the exter
 
 The current Azure SQL database is not migrated: Episteme starts again from the sources.
 
+## Verified on Atlas, 2026-12-01
+
+The first `sync` job succeeded and the next one reported no changes; a `snapshot` job stored its file in the
+app's bucket. A laptop connected as the external write user with `sslmode=verify-full`, could not create in
+the schema, and read counts that matched the sources. The check-in reported up. The database reported
+continuous archiving and a successful backup.
+
 ## Not yet verified
 
-Anything on Atlas itself: the managed database, TLS from the laptop, the bucket grants, memory with the real
-data, and database backup and restore. Locally the image ran both jobs against PostgreSQL 18 with generated
-data (a large generated vault and collection), peaking at about 180 MiB.
+A run started by the schedule itself, alert delivery (no sinks are configured), the CLI's write commands and
+the TUI against the Atlas database, and restoring a database backup. The first backup was taken before the
+first sync.
