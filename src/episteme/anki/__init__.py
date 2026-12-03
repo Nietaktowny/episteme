@@ -21,6 +21,7 @@ Only collections of schema 18 (Anki 2.1.50 and later) are supported; open an old
 Anki once and it is upgraded.
 """
 
+import base64
 import json
 import logging
 import os
@@ -513,6 +514,33 @@ class AnkiSnapshot:
                     tags=tags.split(),
                     fields=dict(zip(labels, texts)),
                 )
+
+    def source_records(self) -> Iterator[tuple[str, str, dict]]:
+        """Yield ``(entity, natural key, payload)`` for everything bronze keeps, with the source's names and values.
+
+        No card text: of a note only its type and tags. Blobs of settings are kept raw (base64) and decoded.
+        """
+        decoded = {
+            "deck": {str(deck.deck_id): deck.model_dump(mode="json") for deck in self.decks()},
+            "deck_options": {str(item.options_id): item.model_dump(mode="json") for item in self.deck_options()},
+        }
+        for entity in ("review", "card", "note", "note_type", "deck", "deck_options"):
+            cursor = self._connection.execute(_QUERIES[f"bronze/{entity}"])
+            columns = [column[0] for column in cursor.description]
+            for row in cursor:
+                payload: dict = {}
+                for name, value in zip(columns, row):
+                    if isinstance(value, bytes):
+                        payload[f"{name}_b64"] = base64.b64encode(value).decode("ascii")
+                    else:
+                        payload[name] = value
+                key = str(payload["id"])
+                if entity in decoded:
+                    payload["decoded"] = decoded[entity].get(key)
+                yield entity, key, payload
+        yield "collection", "collection", {
+            "crt": self._created, "mod": self._modified, "ver": self.schema_version, "config": self._config,
+        }
 
     def count_reviews(self, up_to: int | None = None) -> int:
         """How many history entries there are, or only those with an id up to ``up_to``."""

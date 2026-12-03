@@ -72,6 +72,7 @@ BUILTIN = (
     "episteme.cli.commands.tasks",
     "episteme.cli.commands.anki",
     "episteme.cli.commands.db",
+    "episteme.cli.commands.bronze",
     "episteme.cli.commands.snapshot",
     "episteme.cli.commands.schedule",
     "episteme.cli.commands.config",

@@ -8,7 +8,7 @@ import pytest
 from anki_collection import local_ms, sample_collection
 from test_atlas import job as atlas_job  # noqa: F401
 from test_atlas import restored_environment  # noqa: F401
-from test_postgres import hand_over_to_flyway
+from test_postgres import LATEST_SCHEMA, hand_over_to_flyway
 from typer.testing import CliRunner
 
 from episteme import anki_answers as answers
@@ -121,21 +121,21 @@ def test_atlas_writer_lock_fetch_failure_and_cli(atlas_job):  # noqa: F811 - imp
 def test_v19_flyway_upgrade_preserves_v18_event_history(postgres_url, monkeypatch):
     available = Migrations.available
     with monkeypatch.context() as patch:
-        patch.setattr(Migrations, "available", lambda self: [m for m in available(self) if m.version != "19"])
+        patch.setattr(Migrations, "available", lambda self: [m for m in available(self) if int(m.version) < 19])
         with Database(DataSettings(engine="postgres", url=postgres_url)) as database:
             assert database.schema_version == "18"
             database.record_events([Event(event_type="sync.completed", system="anki", occurred_at=START)])
             old_events = list(database.iter_events())
             hand_over_to_flyway(database)
-            migration = next(m for m in available(database.migrations) if m.version == "19")
-            database.engine.execute_script(migration.sql)
-            database.engine.execute(
-                """INSERT INTO flyway_schema_history
-                   VALUES (19, '19', 'anki answers', 'SQL', $script, -19, 'owner', now(), 0, TRUE)""",
-                {"script": migration.script},
-            )
+            for migration in [m for m in available(database.migrations) if int(m.version) >= 19]:
+                database.engine.execute_script(migration.sql)
+                database.engine.execute(
+                    """INSERT INTO flyway_schema_history
+                       VALUES ($rank, $version, 'later', 'SQL', $script, -1, 'owner', now(), 0, TRUE)""",
+                    {"rank": int(migration.version), "version": migration.version, "script": migration.script},
+                )
     with Database(DataSettings(engine="postgres", url=postgres_url, migrations="flyway")) as database:
-        assert database.schema_version == "19"
+        assert database.schema_version == LATEST_SCHEMA
         assert list(database.iter_events()) == old_events
         assert database.engine.fetch_one("SELECT validation_status FROM anki_answers_status_v1") == {
             "validation_status": "missing"

@@ -185,7 +185,7 @@ class TestJobs:
         changed = vault()
         del changed["00_Inbox/Zażółć 0.md"]
         changed["00_Inbox/Zażółć 1.md"] += " edited"
-        job.buckets.publish_vault(changed)
+        job.buckets.publish_vault(changed, updated=NOW + timedelta(seconds=1))  # every publication has its own time
         assert job("sync") == 0
         with job.database() as database:
             assert database.count_notes() == 4
