@@ -18,14 +18,8 @@ spec:
       command: [python, -m, episteme.cli.atlas, sync]
       timeout: 15m
       concurrency: Forbid
-    - name: snapshot
-      schedule: '37 22 * * 0'
-      timezone: Europe/Warsaw
-      command: [python, -m, episteme.cli.atlas, snapshot]
-      timeout: 15m
-      concurrency: Forbid
   buckets:
-    - {name: snapshots, size: 256Mi}
+    - {name: snapshots, size: 256Mi} # Holds files of the retired snapshot job; nothing writes to it now.
   useBuckets:
     - {app: obsidian-vault, bucket: vault}
     - {app: anki-collection, bucket: collection}

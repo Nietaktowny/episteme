@@ -1,7 +1,7 @@
 # Episteme on Atlas
 
 On [Atlas](https://github.com/Nietaktowny/atlas-template-container/blob/main/docs/atlas.md) Episteme is not a
-running server. It is two scheduled jobs that fill a PostgreSQL database, which your own CLI and TUI read.
+running server. It is a scheduled job that fills a PostgreSQL database, which your own CLI and TUI read.
 `deploy/atlas-app.yaml` is the non-secret draft. Version 0.2.0 was deployed on 2026-12-01.
 Version 0.3.0, deployed the same day, hands the schema to Atlas's Flyway; see [Migrations](#migrations).
 Version 0.4.0, deployed on 2026-12-03, adds [daily Anki answers](anki-daily-answers.md).
@@ -12,12 +12,14 @@ Version 0.5.0, deployed the same day, adds the [bronze layer](bronze.md).
 | Job | When | What |
 |---|---|---|
 | `sync` | hourly, at :07 | Downloads the notes and the Anki collection, syncs both, runs the health check, sends alerts |
-| `snapshot` | Sunday 22:37 | Syncs the notes and stores a [snapshot](snapshots.md) in the app's `snapshots` bucket |
 
 PostgreSQL syncs also build [Daily Anki answers](anki-daily-answers.md). The same page covers the V19 rollout and optional private raw retention bucket.
 
-Run them as `python -m episteme.cli.atlas sync|snapshot|health`. A job exits with an error if anything in it
+Run them as `python -m episteme.cli.atlas sync|health`. A job exits with an error if anything in it
 failed, so a failed job shows in Atlas.
+
+The weekly `snapshot` job was retired on 2026-12-03: the [bronze layer](bronze.md) records the notes hourly, bodies
+included. Its files stay in the `snapshots` bucket. The `snapshot` command still works but is not scheduled.
 
 ## Where the data comes from
 
@@ -144,11 +146,18 @@ next one added none. Bronze took 121 MB (834 distinct note bodies, 2 MB) and the
 memory peaked at 214 MiB of 512 MiB. A job rebuilt all 935 notes from bronze, and each matched the checksum in
 ObsidianVault's manifest. The frontmatter of 26 templates (13 in `99_Templates`, 13 archived) does not parse
 as YAML and is kept as text in `head`. The laptop user can read
-bronze. A scheduled run on 0.5.0, a changed or quarantined input on Atlas, the size of the next backups and a
+bronze. At that time a scheduled run on 0.5.0, a changed or quarantined input on Atlas, the size of the next backups and a
 restore were not checked.
+
+**Snapshot retired and database restart.** The `snapshot` job was removed from the app on 2026-12-03 (atlas-apps
+`d4abd71`); Argo CD deleted its CronJob. The same evening, a manual analysis query over bronze ran PostgreSQL out of
+its 256 MiB memory limit: the database container was OOM-killed at 22:59:48 Warsaw time and recovered by itself. The
+scheduled 23:07 `sync` on 0.5.0 then succeeded, adding 50 Anki records and no vault records. After it, WAL archiving
+had one successful and no failed attempts since the restart. Keep ad-hoc queries over bronze small, and design
+silver builds to fit this limit.
 
 ## Not yet verified
 
-A `snapshot` run started by its schedule, alert delivery (no sinks are configured), the CLI's write commands
+Alert delivery (no sinks are configured), the CLI's write commands
 and the TUI against the Atlas database, and restoring a database backup. The first backup was taken before the
 first sync.
