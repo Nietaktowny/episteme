@@ -23,7 +23,7 @@ from episteme.models.obsidian import MarkdownNote, Task, _FrontmatterLoader
 from episteme.obsidian.tasks import ObsidianTasksManager
 
 #: Version of the payloads of each source system. Raise it when the shape of a payload changes.
-PAYLOAD_VERSIONS = {"obsidian": 1, "anki": 1}
+PAYLOAD_VERSIONS = {"obsidian": 1, "anki": 2}
 
 #: An input is quarantined when an entity would lose at least this many records and more than this share of them.
 QUARANTINE_AT_LEAST = 25
@@ -37,7 +37,7 @@ _TASK_FIELDS = {
 
 @dataclass(frozen=True)
 class Record:
-    """One source record. ``body`` is the text of a note, stored once in ``bronze.content``."""
+    """One source record. ``body`` is the text of a note (vault or Anki), stored once in ``bronze.content``."""
 
     entity: str
     key: str
@@ -184,7 +184,13 @@ def vault_digest(files: Mapping[str, Mapping[str, Any]]) -> str:
 
 def anki_records(snapshot: AnkiSnapshot) -> Iterator[Record]:
     for entity, key, payload in snapshot.source_records():
-        yield Record(entity, key, _storable(payload))
+        body = None
+        if entity == "note":
+            text = payload.pop("flds")
+            body = text.replace("\0", "\ufffd")  # PostgreSQL holds no NUL
+            payload["body_hash"] = sha256(body.encode("utf-8"))
+            payload["lossy"] = body != text
+        yield Record(entity, key, _storable(payload), body)
 
 
 _LAST_ACCEPTED = """SELECT * FROM bronze.ingestion

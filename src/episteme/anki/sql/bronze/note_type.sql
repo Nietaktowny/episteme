@@ -1,1 +1,1 @@
-SELECT id, name, mtime_secs FROM notetypes ORDER BY id
+SELECT id, name, mtime_secs, config FROM notetypes ORDER BY id

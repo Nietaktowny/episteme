@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
-from anki_collection import sample_collection
+from anki_collection import SECRET, sample_collection, text, uint
 from test_atlas import NOW
 from test_atlas import job as atlas_job  # noqa: F401
 from test_atlas import restored_environment, vault  # noqa: F401
@@ -146,8 +146,13 @@ def test_history_cannot_be_rewritten(database, tmp_path, statement):
         "SELECT status_reason FROM bronze.ingestion WHERE status = 'failed'")["status_reason"] == "RuntimeError"
 
 
-def test_anki_is_kept_with_its_own_columns_and_no_card_text(database, tmp_path):
+def test_anki_is_kept_with_its_card_text_apart_from_the_records(database, tmp_path):
     path = sample_collection(tmp_path / "source.anki2")
+    with sqlite3.connect(path) as db:
+        db.create_collation("unicase", lambda a, b: (a.lower() > b.lower()) - (a.lower() < b.lower()))
+        db.execute("INSERT INTO fields VALUES (1, 0, 'Front', x''), (1, 1, 'Back', x'')")
+        db.execute("UPDATE notetypes SET config = ? WHERE id = 1", (uint(2, 1) + text(3, ".card {}"),))
+        db.execute("INSERT INTO templates VALUES (1, 0, 'Card 1', 0, 7, ?)", (text(1, "{{Front}}") + text(2, "{{Back}}"),))
     source = bronze.Input("anki", bronze.sha256(path.read_bytes()), START)
     with AnkiSnapshot.open(path) as snapshot:
         loaded = bronze.load(database.engine, source, bronze.anki_records(snapshot), START)
@@ -155,15 +160,26 @@ def test_anki_is_kept_with_its_own_columns_and_no_card_text(database, tmp_path):
     with sqlite3.connect(path) as db:
         for entity, table in (("review", "revlog"), ("card", "cards"), ("note", "notes")):
             assert loaded.counts[entity]["added"] == db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-        texts = [value for (fields,) in db.execute("SELECT flds FROM notes") for value in fields.split("\x1f") if len(value) > 3]
+        texts = dict(db.execute("SELECT id, flds FROM notes"))
+    stored = database.engine.fetch_all(
+        """SELECT r.natural_key, c.body FROM bronze.record r JOIN bronze.content c ON c.content_hash = r.payload->>'body_hash'
+           WHERE r.entity = 'note'""")
+    assert {int(row["natural_key"]): row["body"] for row in stored} == texts
+    note_type = json.loads(database.engine.fetch_one(
+        "SELECT payload FROM bronze.record WHERE entity = 'note_type' AND natural_key = '1'")["payload"])
+    assert note_type["decoded"] == {"kind": 0, "sort_field": 1, "css": ".card {}"}
+    assert [field["name"] for field in note_type["fields"]] == ["Front", "Back"]
+    assert note_type["templates"][0]["decoded"] == {"question": "{{Front}}", "answer": "{{Back}}"}
+    assert "usn" not in note_type["templates"][0]
     everything = database.engine.fetch_one("SELECT string_agg(payload::text, ' ') AS text FROM bronze.record")["text"]
-    assert texts and not [text for text in texts if text in everything]
+    assert texts and SECRET not in everything  # the text is only in bronze.content
     keys = database.engine.fetch_one(
         "SELECT payload FROM bronze.record WHERE entity = 'note' LIMIT 1")["payload"]
-    assert set(json.loads(keys)) == {"id", "guid", "mid", "mod", "tags", "flags"}
+    assert set(json.loads(keys)) == {"id", "guid", "mid", "mod", "tags", "flags", "body_hash", "lossy"}
     with sqlite3.connect(path) as db:
         db.execute("UPDATE revlog SET ease = 1 WHERE id = (SELECT min(id) FROM revlog)")
         db.execute("UPDATE cards SET usn = usn + 1")  # sync bookkeeping is not a change
+        db.execute("UPDATE notes SET usn = usn + 1")
     source = bronze.Input("anki", bronze.sha256(path.read_bytes()), START + timedelta(days=1))
     with AnkiSnapshot.open(path) as snapshot:
         assert bronze.load(database.engine, source, bronze.anki_records(snapshot), START).changed == 1

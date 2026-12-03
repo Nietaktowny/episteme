@@ -1,10 +1,10 @@
 # Anki
 
 Episteme reads **statistics and scheduling** from a local Anki collection into its database: how every card is doing,
-the history of every review, the options of every deck and the tags of every note. It is **read-only**, and it never
-reads what a card *says* while syncing: the text of notes, cards and templates, and the descriptions of decks, are not
-selected, so they cannot end up in the database. A test guards this by searching everything that is stored for text that
-was in the notes. The text of notes can be read [on demand](#reading-the-text-of-notes-on-demand), and is never stored.
+the history of every review, the options of every deck and the tags of every note. It is **read-only**, and the mirrors
+and views described here never read what a card *says*: the text of notes, cards and templates is not selected for
+them. A test guards this. The one place that keeps the text is the [bronze layer](bronze.md) of a PostgreSQL warehouse.
+The text of notes can also be read [on demand](#reading-the-text-of-notes-on-demand).
 
 !!! info "Why not the content?"
     Obsidian is the home of the notes; Anki is where they are *practised*. What is worth having next to the notes is how
@@ -256,10 +256,10 @@ for note in episteme.anki.note_contents(row["note_id"] for row in leeches):
 - **Lazy.** `note_contents` is a generator: nothing is read until it is iterated, then a copy of the collection is
   taken and the notes are yielded in batches. `note_content(note_id)` reads one note.
 - **Off by default.** Without `ANKI__ALLOW_CONTENT` it raises `AnkiContentDisabledError`.
-- **Never stored.** The text goes to the caller and nowhere else: the sync does not use it (a test makes sure of that),
-  and no table has a column for it.
+- **Not stored.** The text read this way goes to the caller only: the sync of the mirrors does not use it (a test makes
+  sure of that), and no mirror table has a column for it.
 
-## What is not stored
+## What the mirrors do not store
 
 - The **content**: fields of notes, text of cards, templates, deck descriptions, media.
 - The **study counts of today** and the other counters Anki keeps for its own screens.

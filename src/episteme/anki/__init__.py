@@ -1,9 +1,9 @@
 """Anki integration of Episteme: read-only statistics from a local Anki collection.
 
 Episteme reads the collection file (``collection.anki2``, a SQLite database) directly. It reads
-**statistics and scheduling only**: the state of every card, the review history, the options of
-the decks and the tags of the notes. The text of notes and cards is never selected (see the SQL in
-``sql/``, which a test guards), so it cannot end up in Episteme's database.
+statistics and scheduling: the state of every card, the review history, the options of
+the decks and the tags of the notes. The mirrors and views never select the text of notes and cards (see the SQL in
+``sql/``, which a test guards). Only the bronze layer keeps it, to follow how cards change (see ``docs/bronze.md``).
 
 * :class:`AnkiCollection` - the collection of a profile; :meth:`~AnkiCollection.snapshot` opens it.
 * :class:`AnkiSnapshot` - a consistent copy of the collection, read in memory; it is what
@@ -15,7 +15,7 @@ by copying the file together with its write-ahead log). The original is never wr
 
 The text of notes can be read **on demand**, if the settings allow it (``ANKI__ALLOW_CONTENT``): see
 :meth:`AnkiCollection.note_contents`. It is read lazily, for the notes asked for, returned to the caller and never
-stored; the sync does not touch it.
+stored.
 
 Only collections of schema 18 (Anki 2.1.50 and later) are supported; open an older one in a recent
 Anki once and it is upgraded.
@@ -518,22 +518,24 @@ class AnkiSnapshot:
     def source_records(self) -> Iterator[tuple[str, str, dict]]:
         """Yield ``(entity, natural key, payload)`` for everything bronze keeps, with the source's names and values.
 
-        No card text: of a note only its type and tags. Blobs of settings are kept raw (base64) and decoded.
+        A note includes its text (``flds``, fields separated by U+001F), and a note type its fields, card templates
+        and styling, so that bronze can reproduce cards. Blobs of settings are kept raw (base64) and decoded.
         """
         decoded = {
             "deck": {str(deck.deck_id): deck.model_dump(mode="json") for deck in self.decks()},
             "deck_options": {str(item.options_id): item.model_dump(mode="json") for item in self.deck_options()},
         }
+        fields, templates = self._note_type_parts("field"), self._note_type_parts("template")
         for entity in ("review", "card", "note", "note_type", "deck", "deck_options"):
-            cursor = self._connection.execute(_QUERIES[f"bronze/{entity}"])
-            columns = [column[0] for column in cursor.description]
-            for row in cursor:
-                payload: dict = {}
-                for name, value in zip(columns, row):
-                    if isinstance(value, bytes):
-                        payload[f"{name}_b64"] = base64.b64encode(value).decode("ascii")
-                    else:
-                        payload[name] = value
+            for payload in self._source_rows(entity):
+                if entity == "note_type":
+                    config = Message.parse(base64.b64decode(payload["config_b64"]))
+                    payload["decoded"] = {"kind": config.uint(1), "sort_field": config.uint(2), "css": config.string(3)}
+                    payload["fields"] = fields.get(payload["id"], [])
+                    payload["templates"] = templates.get(payload["id"], [])
+                    for template in payload["templates"]:
+                        config = Message.parse(base64.b64decode(template["config_b64"]))
+                        template["decoded"] = {"question": config.string(1), "answer": config.string(2)}
                 key = str(payload["id"])
                 if entity in decoded:
                     payload["decoded"] = decoded[entity].get(key)
@@ -541,6 +543,24 @@ class AnkiSnapshot:
         yield "collection", "collection", {
             "crt": self._created, "mod": self._modified, "ver": self.schema_version, "config": self._config,
         }
+
+    def _source_rows(self, name: str) -> Iterator[dict]:
+        cursor = self._connection.execute(_QUERIES[f"bronze/{name}"])
+        columns = [column[0] for column in cursor.description]
+        for row in cursor:
+            payload: dict = {}
+            for column, value in zip(columns, row):
+                if isinstance(value, bytes):
+                    payload[f"{column}_b64"] = base64.b64encode(value).decode("ascii")
+                else:
+                    payload[column] = value
+            yield payload
+
+    def _note_type_parts(self, name: str) -> dict[int, list[dict]]:
+        parts: dict[int, list[dict]] = {}
+        for row in self._source_rows(name):
+            parts.setdefault(row.pop("ntid"), []).append(row)
+        return parts
 
     def count_reviews(self, up_to: int | None = None) -> int:
         """How many history entries there are, or only those with an id up to ``up_to``."""
