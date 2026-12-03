@@ -4,6 +4,7 @@ On [Atlas](https://github.com/Nietaktowny/atlas-template-container/blob/main/doc
 running server. It is two scheduled jobs that fill a PostgreSQL database, which your own CLI and TUI read.
 `deploy/atlas-app.yaml` is the non-secret draft. Version 0.2.0 was deployed on 2026-12-01.
 Version 0.3.0, deployed the same day, hands the schema to Atlas's Flyway; see [Migrations](#migrations).
+Version 0.4.0, deployed on 2026-12-03, adds [daily Anki answers](anki-daily-answers.md).
 
 ## What the jobs do
 
@@ -125,6 +126,15 @@ migrations, the jobs moved to 0.3.0, a `sync` run by hand rebuilt the data (the 
 note, task and card counts matched the first deployment, and the external laptop user opened the database.
 The next `sync` started by its schedule, at 17:07 Warsaw time,
 succeeded on 0.3.0 with no changes. A migration that fails part way through a new script was not tried on Atlas.
+
+**Daily Anki answers (0.4.0).** Deployed on 2026-12-03 (atlas-apps `18e0003`, image digest `sha256:de43bc94...`).
+The owner declared current Episteme data disposable, so the [staging procedure](anki-atlas-staging.md), the
+production restore rehearsal and the resource measurements on Atlas were skipped, and the schedules were not
+paused. Flyway applied V19. Two `sync` runs started by hand (18:08 Warsaw time) validated runs 1 and 2: 232,014
+review revisions and 1,363 daily value rows, unchanged by the second run, as was the metric checksum. The metric
+covered 1,977 days from 2021-07-06, and its 224,534 answers matched a count from the `anki_reviews` mirror on
+every day. The laptop user may read the new view. The database was 117 MB. A scheduled run on 0.4.0, a changed or
+rejected publication on Atlas, and memory use were not checked.
 
 ## Not yet verified
 

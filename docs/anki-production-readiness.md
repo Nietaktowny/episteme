@@ -1,6 +1,7 @@
 # Daily Anki answers production readiness
 
-Production rollout is pending. The isolated rehearsal used PostgreSQL 18 and backups made from synthetic data at the scale recorded by AnkiCollection. No production backup, live bucket inventory or Atlas job measurements were available in this workspace. The rehearsal is evidence for migration shape, logical recovery and expected order of magnitude.
+0.4.0 was rolled out on 2026-12-03 without the staging gates below, by the owner's decision that current data is
+disposable; see [Atlas](atlas.md#verified-on-atlas-2026-12-01). The rest of this page describes the state before it. The isolated rehearsal used PostgreSQL 18 and backups made from synthetic data at the scale recorded by AnkiCollection. No production backup, live bucket inventory or Atlas job measurements were available in this workspace. The rehearsal is evidence for migration shape, logical recovery and expected order of magnitude.
 
 ## V19 migration and recovery
 
