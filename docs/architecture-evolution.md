@@ -1,5 +1,9 @@
 # Architecture evolution
 
+!!! note
+    [Responsibilities](responsibilities.md), decided on 2026-12-03, takes precedence over this proposal, including
+    its order of releases: [state history](state-history.md) comes next.
+
 This proposal makes Episteme a historical analytics service for personal data. Start with one reproducible Anki time series and the evidence needed to trust it. Add Obsidian history and other consumers once the ingestion and publication contracts have held up in use.
 
 ## Audit baseline
