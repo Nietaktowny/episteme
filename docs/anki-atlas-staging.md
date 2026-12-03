@@ -4,7 +4,8 @@ This procedure stages `0.4.0-rc.1` from the exact candidate commit. The producti
 
 ## 1. Candidate and CI
 
-- Build the image from the candidate commit with `docker build --platform linux/amd64 --label org.opencontainers.image.revision="$(git rev-parse HEAD)" -t episteme:0.4.0-rc.1 .`. Confirm the label and that the image contains `src/episteme/database/sql/postgres/migrations/V19__anki_answers.sql`. Publish it to the private registry only for staging and record the registry manifest digest. Pin the staging app to that digest.
+- Prefer the `episteme-candidate-image` artifact from the candidate's **Tests** run. Check `revision.txt` against the approved commit, run `sha256sum -c SHA256SUMS`, then load with `docker load -i image.tar.gz`. Verify the loaded image ID against `image-id.txt`. The workflow tests the image in a networkless, read-only container and leaves publication to the operator.
+- Alternatively, build from the candidate commit with `docker build --platform linux/amd64 --label org.opencontainers.image.revision="$(git rev-parse HEAD)" -t episteme:0.4.0-rc.1 .`. Confirm the label and embedded V19 migration. Publish the chosen image to the private registry only for staging and record the registry manifest digest. Pin the staging app to that digest.
 - Require the repository's **Tests** workflow on this commit, including live PostgreSQL and SQL Server, and the strict docs check. Use a pull request targeting `main` or dispatch **Tests** on the candidate branch. The Docs workflow on a pull request builds without deploying. Keep the candidate unmerged.
 - For local SQL Server verification, provide disposable test servers with accounts that can create and drop test databases. Set `EPISTEME_TEST_POSTGRES_URL` and `EPISTEME_TEST_MSSQL_URL` to those servers before running the workflow's test command. Keep those credentials outside the repository. Never point either variable to Atlas production.
 
