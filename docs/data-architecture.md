@@ -4,7 +4,7 @@ Episteme's database is an ETL database in three layers: **bronze**, **silver** a
 
 Sections marked *Decided* are the owner's decisions of 2026-12-03 and guide all later work. Sections marked
 *Proposed* are the suggested way to carry them out and may change during design. Only the [bronze layer](bronze.md)
-is implemented; see [What exists today](#what-exists-today).
+is implemented, and runs on Atlas since 2026-12-03; see [What exists today](#what-exists-today).
 
 ## The layers (decided)
 

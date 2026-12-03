@@ -5,6 +5,7 @@ running server. It is two scheduled jobs that fill a PostgreSQL database, which 
 `deploy/atlas-app.yaml` is the non-secret draft. Version 0.2.0 was deployed on 2026-12-01.
 Version 0.3.0, deployed the same day, hands the schema to Atlas's Flyway; see [Migrations](#migrations).
 Version 0.4.0, deployed on 2026-12-03, adds [daily Anki answers](anki-daily-answers.md).
+Version 0.5.0, deployed the same day, adds the [bronze layer](bronze.md).
 
 ## What the jobs do
 
@@ -135,6 +136,16 @@ review revisions and 1,363 daily value rows, unchanged by the second run, as was
 covered 1,977 days from 2021-07-06, and its 224,534 answers matched a count from the `anki_reviews` mirror on
 every day. The laptop user may read the new view. The database was 117 MB. A scheduled run on 0.4.0, a changed or
 rejected publication on Atlas, and memory use were not checked.
+
+**Bronze (0.5.0).** Deployed on 2026-12-03 (atlas-apps `f6074a6`, image digest `sha256:3bc14483...`). The database
+limit was raised from 512 MiB to 2 GiB; this changes Atlas's alerts and disk budget only, the volume stays as it
+was. Flyway applied V20. A `sync` run by hand at 22:10 Warsaw time loaded 966 vault and 265,422 Anki records; the
+next one added none. Bronze took 121 MB (834 distinct note bodies, 2 MB) and the database grew to 238 MB. The job's
+memory peaked at 214 MiB of 512 MiB. A job rebuilt all 935 notes from bronze, and each matched the checksum in
+ObsidianVault's manifest. The frontmatter of 26 templates (13 in `99_Templates`, 13 archived) does not parse
+as YAML and is kept as text in `head`. The laptop user can read
+bronze. A scheduled run on 0.5.0, a changed or quarantined input on Atlas, the size of the next backups and a
+restore were not checked.
 
 ## Not yet verified
 
