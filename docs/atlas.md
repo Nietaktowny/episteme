@@ -12,6 +12,8 @@ Version 0.3.0, deployed the same day, hands the schema to Atlas's Flyway; see [M
 | `sync` | hourly, at :07 | Downloads the notes and the Anki collection, syncs both, runs the health check, sends alerts |
 | `snapshot` | Sunday 22:37 | Syncs the notes and stores a [snapshot](snapshots.md) in the app's `snapshots` bucket |
 
+PostgreSQL syncs also build [Daily Anki answers](anki-daily-answers.md). The same page covers the V19 rollout and optional private raw retention bucket.
+
 Run them as `python -m episteme.cli.atlas sync|snapshot|health`. A job exits with an error if anything in it
 failed, so a failed job shows in Atlas.
 

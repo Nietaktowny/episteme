@@ -92,7 +92,10 @@ def _start_container() -> Iterator[Server | None]:
 def mssql_server() -> Iterator[Server]:
     """The SQL Server of the tests; skips the test when there is none."""
     pytest.importorskip("mssql_python", reason="the mssql extra is not installed")
-    for server in (_from_environment(), Server("sa", PASSWORD, "localhost", LOCAL_PORT)):
+    configured = _from_environment()
+    if configured is not None and not _reachable(configured):
+        pytest.fail("The SQL Server specified by EPISTEME_TEST_MSSQL_URL is unreachable.")
+    for server in (configured, Server("sa", PASSWORD, "localhost", LOCAL_PORT)):
         if server is not None and _reachable(server):
             yield server
             return

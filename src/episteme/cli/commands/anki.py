@@ -1,5 +1,6 @@
 """``episteme anki``: the Anki collection, read-only."""
 
+from datetime import datetime
 from typing import Annotated
 
 import typer
@@ -11,6 +12,38 @@ from episteme.cli.registry import CheckResult, Extension
 from episteme.cli.state import state_of
 
 app = typer.Typer(help="Inspect the Anki collection (read-only).", no_args_is_help=True)
+
+
+@app.command("daily-answers")
+def daily_answers(
+    ctx: typer.Context,
+    start: Annotated[datetime, typer.Argument(formats=["%Y-%m-%d"])],
+    end: Annotated[datetime, typer.Argument(formats=["%Y-%m-%d"])],
+) -> None:
+    """Read published collection-wide answers over an inclusive date range."""
+    state = state_of(ctx)
+    settings = state.settings.data
+    if settings.engine != "postgres":
+        raise fail("Daily answers are published in PostgreSQL by the Atlas sync job.")
+    if not 0 <= (end - start).days < 3660:
+        raise fail("Use an ascending date range of at most 3,660 days.")
+    from psycopg.errors import UndefinedTable
+
+    from episteme.anki_answers import read_answers
+
+    try:
+        data = read_answers(settings, start.date(), end.date())
+    except UndefinedTable:
+        raise fail("Daily answers require Episteme's PostgreSQL V19 migration.") from None
+    status = data["status"]
+    output = table("Daily Anki answers · v1", ["Day", "Answers", "Coverage"],
+                   [[row["day"], row["answers"], row["coverage"]] for row in data["days"]])
+    output.caption = (
+        f"{status['timezone']} · rollover {status['rollover']} · {status['validation_status']} · "
+        f"upstream {status['upstream_freshness']} · snapshot {status['snapshot_published_at']} · "
+        f"ingestion {status['ingestion_freshness']} ({status['ingested_at']})"
+    )
+    emit(state, data, output)
 
 
 @app.command()

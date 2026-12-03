@@ -267,3 +267,5 @@ for note in episteme.anki.note_contents(row["note_id"] for row in leeches):
   (`anki_deck_options.ignore_revlogs_before`).
 - The ease factor of a card is stored (`ease_percent`) but with FSRS on the scheduler does not use it; use the FSRS
   columns (`stability_days`, `difficulty`, `retrievability`).
+
+For the versioned PostgreSQL time series, see [Daily Anki answers](anki-daily-answers.md).

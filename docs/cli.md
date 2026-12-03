@@ -13,6 +13,7 @@ $ episteme tasks list [--open|--overdue|--state S|--note N|--fresh|--summary]
 $ episteme tasks show ID | add NOTE "text" [--due D -p high] | update ID [-s S --due D ...] | done ID | delete ID
 $ episteme anki cards [-t TAG]... [-d DECK] [-s STATE] [--due] [--leeches] [-q TEXT] [--where SQL] [--content]
 $ episteme anki info | decks | content NOTE_ID...
+$ episteme anki daily-answers START END   # PostgreSQL, dates as YYYY-MM-DD
 $ episteme db info | views | query "SELECT ..." | clear [--keep-anki|--keep-obsidian] [--yes]
 $ episteme snapshot create [LABEL] [--overwrite] | list
 $ episteme schedule run --sync "0 6 * * *" --snapshot "@weekly"

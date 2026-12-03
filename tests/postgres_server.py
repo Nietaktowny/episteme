@@ -68,7 +68,10 @@ def _start_container() -> Iterator[str | None]:
 def postgres_server() -> Iterator[str]:
     """The URL of the test server's ``postgres`` database; skips the test when there is none."""
     pytest.importorskip("psycopg", reason="the postgres extra is not installed")
-    for url in (os.environ.get("EPISTEME_TEST_POSTGRES_URL"), LOCAL_URL):
+    configured = os.environ.get("EPISTEME_TEST_POSTGRES_URL")
+    if configured and not _reachable(configured):
+        pytest.fail("The PostgreSQL server specified by EPISTEME_TEST_POSTGRES_URL is unreachable.")
+    for url in (configured, LOCAL_URL):
         if url and _reachable(url):
             yield url
             return
