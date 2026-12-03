@@ -32,8 +32,9 @@ downstream from it, for example after a metric changes.
 
 ### Shape
 
-Decided: three tables, for inputs, changed records and note bodies. **Bodies of all notes and templates are kept**,
-so that their changes can be followed; flashcard text is not. The tables, sources, payloads, quarantine and reading
+Decided: three tables, for inputs, changed records and texts. **Bodies of all notes and templates are kept**, so
+that their changes can be followed. Since 2026-12-03 **flashcard text is kept too** (it was first left out), with
+field names, card templates and styling. The tables, sources, payloads, quarantine and reading
 rules are described in [bronze layer](bronze.md).
 
 ## Silver (decided)
@@ -110,6 +111,8 @@ deleted entities, which stay marked. So an "as is" join never drops facts.
 - Static dimensions have written descriptions, for example what the rating `Again` means.
 - For entities from a source, use a description the source provides, else compose one from its attributes. Never
   use card text or a note body.
+- Labels may carry short source text where nothing else is readable (decided, below): a card's sort field and a
+  task's text.
 - Gold passes descriptions on with the labels.
 
 ### Fact contract (proposed)
@@ -149,6 +152,20 @@ First model:
 | Static dimensions | date, source system, rating, review kind, card state |
 | Bridges | note to topic, Anki note to tag |
 | Facts | review (one per review), card state (one per card change), note state (one per note change), task change, ingestion |
+
+### Silver decisions of 2026-12-03
+
+- **Card label:** the note's sort field without formatting, cut to 80 characters. The template name separates cards
+  of one note; labels that still collide get the creation date.
+- **Task label:** the task's text.
+- **Renames:** a note is the same note under a new path when exactly one removed and one added note of an ingestion
+  have identical content. Otherwise they are two notes.
+- **Area and lane** are one concept. A mismatch is an inconsistency of the vault that Episteme must catch and flag:
+  silver keeps what each note says, offers one cleaned dimension, and records typos, spelling variants and
+  conflicting keys as data quality findings. Details are still to be designed.
+- **Cards that no longer exist** but have reviews get an inferred, deleted card. The review's "as is" key points to
+  it; its "as was" key is Unknown.
+- **Database memory** stays at 256 MiB for now. Silver builds in batches that fit it.
 
 ## Gold (decided)
 
@@ -197,7 +214,6 @@ laptop. It reads gold.
 
 | Question | Options and recommendation |
 |---|---|
-| Should bronze capture card text? | Not recommended until a metric needs it. |
 | How long is bronze kept? | Proposed: without limit, watching the size. |
 | Which time basis do vault metrics use? | Proposed: observation time, with frontmatter dates where a note states them. |
 

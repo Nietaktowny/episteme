@@ -11,7 +11,7 @@ The schema name is fixed: one database holds one Episteme warehouse.
 |---|---|
 | `bronze.ingestion` | fetched input: source system, digest, publication and observation time, status, counts per entity |
 | `bronze.record` | new, changed or deleted source record: system, entity, natural key, ingestion, payload (JSON) |
-| `bronze.content` | distinct note body, by its SHA-256 |
+| `bronze.content` | distinct text of a vault note body or of an Anki note's fields, by its SHA-256 |
 
 All three are append-only; triggers refuse updates, deletes and truncation. The one allowed change is releasing a
 quarantined ingestion.
@@ -24,19 +24,23 @@ quarantined ingestion.
 | `obsidian` | `task` (with an id) | task id; `#2` and so on for repeats | `note_path`, `raw` line and the parsed fields |
 | `anki` | `review` | review id | `id, cid, ease, ivl, lastIvl, factor, time, type` |
 | `anki` | `card` | card id | `id, nid, did, odid, ord, mod, type, queue, due, odue, ivl, factor, reps, lapses, left, flags, data` |
-| `anki` | `note` | note id | `id, guid, mid, mod, tags, flags` |
+| `anki` | `note` | note id | `id, guid, mid, mod, tags, flags, body_hash, lossy` |
 | `anki` | `deck` | deck id | `id, name, mtime_secs, kind_b64, decoded` |
 | `anki` | `deck_options` | preset id | `id, name, mtime_secs, config_b64, decoded` |
-| `anki` | `note_type` | note type id | `id, name, mtime_secs` |
+| `anki` | `note_type` | note type id | `id, name, mtime_secs, config_b64, decoded` (kind, sort field, styling), `fields`, `templates` |
 | `anki` | `collection` | `collection` | `crt`, `mod`, `ver`, `config` (rollover, creationOffset, fsrs, schedVer) |
 
 - A note file is `head` (everything up to the body, frontmatter fences included) followed by the body in
   `bronze.content`. A file that is not UTF-8, or holds NUL, is marked `lossy`.
-- No flashcard fields or card templates, no `usn`, no deck study counts. A deck's raw `kind` setting includes the
+- The fields of an Anki note are one text in `bronze.content`, separated by U+001F, in the order of its note type's
+  `fields`. Review and card records hold no text, so queries over them do not read it. Media files are not kept,
+  only the references in the text. NUL is replaced and the note marked `lossy`.
+- No `usn`, no `sfld` or checksum (both derived), no deck study counts. A deck's raw `kind` setting includes the
   deck description.
 - A renamed note is a deletion and a new path with the same `body_hash`.
-- Note text is private data. Anyone with a read user of the database can read it, and it is in the backups. Text
-  deleted from a note stays in bronze; there is no purge procedure yet.
+- Note and card text is private data. Anyone with a read user of the database can read it, and it is in the backups.
+  Text deleted in the vault or in Anki stays in bronze; there is no purge procedure yet. History of a text begins
+  when bronze first captured it.
 
 ## Loading
 
@@ -71,3 +75,10 @@ WHERE r.entity = 'note' AND r.natural_key = '10_Projects/TODOs.md';
 
 When the shape of a payload changes, raise its source's number in `episteme.bronze.PAYLOAD_VERSIONS`: the next
 input is then compared record by record even if it did not change.
+
+An Anki note's text as it is in a record:
+
+```sql
+SELECT c.body FROM bronze.record r JOIN bronze.content c ON c.content_hash = r.payload->>'body_hash'
+WHERE r.source_system = 'anki' AND r.entity = 'note' AND r.natural_key = '1650000000000';
+```
