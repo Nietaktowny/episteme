@@ -6,6 +6,8 @@ site_dir = "site"
 
 nav = [
   { "Home" = "index.md" },
+  { "Responsibilities" = "responsibilities.md" },
+  { "State history" = "state-history.md" },
   { "Architecture evolution" = "architecture-evolution.md" },
   { "Command line" = "cli.md" },
   { "Database views" = "views.md" },

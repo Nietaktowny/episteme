@@ -1,5 +1,6 @@
 # Episteme
-Episteme is supposed to be my data collection and management system for my PKM and all of it's parts like Anki or Obsidian. 
+Episteme is the historical view of my learning. It collects and validates data from my Obsidian vault and Anki
+collection, refines it into history and defines my learning metrics. See [Responsibilities](responsibilities.md).
 
 
 ```python
