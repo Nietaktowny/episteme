@@ -6,6 +6,7 @@ site_dir = "site"
 
 nav = [
   { "Home" = "index.md" },
+  { "Architecture evolution" = "architecture-evolution.md" },
   { "Command line" = "cli.md" },
   { "Database views" = "views.md" },
   { "Event log" = "events.md" },
@@ -13,6 +14,9 @@ nav = [
   { "PostgreSQL" = "postgres.md" },
   { "Atlas" = "atlas.md" },
   { "Anki" = "anki.md" },
+  { "Daily Anki answers" = "anki-daily-answers.md" },
+  { "Anki production readiness" = "anki-production-readiness.md" },
+  { "Anki Atlas staging" = "anki-atlas-staging.md" },
   { "Snapshots" = "snapshots.md" },
   { "Tasks" = "tasks.md" },
   { "Templates" = "templates.md" },

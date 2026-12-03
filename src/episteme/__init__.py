@@ -23,6 +23,7 @@ from episteme import notify
 from episteme.anki import AnkiCollection
 from episteme.settings import EpistemeSettings
 from episteme.database import Database
+from episteme.database.engine import DatabaseEngine
 from episteme.obsidian import ObsidianVault
 from episteme.scheduler import EpistemeScheduler
 
@@ -69,15 +70,16 @@ class Episteme:
         0
     """
 
-    def __init__(self, settings: EpistemeSettings = None):
+    def __init__(self, settings: EpistemeSettings | None = None, *, engine: DatabaseEngine | None = None):
         """Create all systems. Nothing is scanned and nothing is started.
 
         Args:
             settings: Settings to use. When ``None``, default
                 :class:`EpistemeSettings` (environment / ``.env``) are used.
+            engine: Existing connection to use and close with the database, such as a locked Atlas connection.
         """
         self.settings: EpistemeSettings = settings if settings is not None else EpistemeSettings()
-        self.data = Database(self.settings.data, rule_parameters=self.settings.health.rules)
+        self.data = Database(self.settings.data, engine=engine, rule_parameters=self.settings.health.rules)
         self.obsidian: ObsidianVault = ObsidianVault(self.settings.obsidian)
         self.anki: AnkiCollection = AnkiCollection(self.settings.anki)
         self.scheduler = EpistemeScheduler(self.settings.scheduler)

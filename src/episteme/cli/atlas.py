@@ -19,12 +19,14 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sys
 import tempfile
 import time
 import urllib.request
 from collections.abc import Callable, MutableMapping
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -129,27 +131,30 @@ def fetch_vault(s3: Any, bucket: str, destination: Path, minimum_notes: int = 10
 
 
 def fetch_collection(s3: Any, bucket: str, destination: Path, attempts: int = 3,
-                     sleep: Callable[[float], None] | None = None) -> str:
-    """Download the published Anki collection to the file ``destination``.
-
-    The publisher uploads it only when it changes, so an old publication is not a problem.
-
-    Returns:
-        When it was published.
-
-    Raises:
-        SourceError: If it cannot be read or never matches its checksum.
-    """
+                     sleep: Callable[[float], None] | None = None) -> tuple[str, str]:
+    """Download a verified Anki collection and return its publication time and SHA-256."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
     for attempt in range(1, attempts + 1):
         manifest = _manifest(s3, bucket)
-        data = _fetch(s3, bucket, manifest["key"], manifest["sha256"])
-        if data is not None:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(data)
-            return manifest["publishedAt"]
+        digest = hashlib.sha256()
+        size = 0
+        try:
+            body = s3.get_object(Bucket=bucket, Key=manifest["key"])["Body"]
+        except Exception as error:
+            if getattr(error, "response", {}).get("Error", {}).get("Code") not in ("NoSuchKey", "404"):
+                raise
+        else:
+            with closing(body), destination.open("wb") as target:
+                while chunk := body.read(1024 * 1024):
+                    target.write(chunk)
+                    digest.update(chunk)
+                    size += len(chunk)
+            if digest.hexdigest() == manifest["sha256"] and size == manifest.get("size", size):
+                return manifest["publishedAt"], digest.hexdigest()
+            destination.unlink()
         logger.warning("The Anki copy changed while it was read (attempt %d of %d).", attempt, attempts)
         (sleep or time.sleep)(10 * attempt)
-    raise SourceError("The Anki copy does not match its checksum.")
+    raise SourceError("The Anki copy does not match its checksum or size.")
 
 
 def configure(environment: MutableMapping[str, str], work: Path) -> None:
@@ -199,36 +204,109 @@ def check_in(url: str, ok: bool, message: str) -> None:
 def run(command: str, environment: MutableMapping[str, str], work: Path, s3: Any) -> str:
     """Run one job. Returns a one-line summary; raises if the job did not fully succeed."""
     from episteme import Episteme
+    from episteme.settings import EpistemeSettings
 
     configure(environment, work)
+    settings = EpistemeSettings()
+    lock = None
+    if settings.data.engine == "postgres":
+        from episteme.database._postgres import PostgresEngine
+
+        lock = PostgresEngine.from_settings(settings.data)
+    try:
+        # Acquire before reading any publisher or opening the facade, which writes its catalogs.
+        if lock is not None and not lock.fetch_one(
+            "SELECT pg_try_advisory_lock(hashtextextended(current_schema() || ':atlas-writer', 0)) AS acquired"
+        )["acquired"]:
+            raise RuntimeError("Another Episteme Atlas job is writing. Retry after it completes.")
+        episteme = Episteme(settings, engine=lock)
+        lock = None  # The facade now owns this connection and its session lock.
+        try:
+            return _run_job(command, environment, work, s3, episteme)
+        finally:
+            episteme.data.close()
+    finally:
+        if lock is not None:
+            lock.close()
+
+
+def _run_job(command, environment, work, s3, episteme):
+    collection = environment.get("ANKI_COLLECTION_S3_BUCKET_COLLECTION") if command == "sync" else None
     if command in ("sync", "snapshot"):
         started = time.perf_counter()
         notes = fetch_vault(s3, environment["OBSIDIAN_VAULT_S3_BUCKET_VAULT"], work / "vault",
                             minimum_notes=int(environment.get("ATLAS_MINIMUM_NOTES", "100")))
         logger.info("Downloaded %d notes in %.1f s.", notes, time.perf_counter() - started)
-    if command == "sync" and environment.get("ANKI_COLLECTION_S3_BUCKET_COLLECTION"):
-        published = fetch_collection(s3, environment["ANKI_COLLECTION_S3_BUCKET_COLLECTION"],
-                                     work / "anki" / "collection.anki2")
-        logger.info("Downloaded the Anki collection published %s.", published)
+    publication = None
+    path = work / "anki" / "collection.anki2"
+    if collection:
+        if episteme.settings.data.engine == "postgres":
+            publication = _publish_anki(s3, episteme.data.engine, collection, path)
+        else:
+            published, _ = fetch_collection(s3, collection, path)
+            logger.info("Downloaded the Anki collection published %s.", published)
+    if command == "sync":
+        result = episteme.sync()
+        if not result.ok:
+            raise RuntimeError(f"Sync failed: {', '.join(result.failed)}")
+        archive = environment.get("ATLAS_ANKI_RAW_BUCKET")
+        if publication is not None and archive:
+            if archive in {collection, environment.get("OBSIDIAN_VAULT_S3_BUCKET_VAULT"),
+                           environment.get("S3_BUCKET_SNAPSHOTS")}:
+                raise SourceError("Anki raw retention needs a dedicated private bucket.")
+            _retain_anki_copy(s3, archive, path, publication, datetime.now(UTC),
+                              int(environment["ATLAS_ANKI_RAW_MAX_BYTES"]))
+        return f"sync: {result.changed} change(s) in {result.duration_seconds:.1f} s"
+    if command == "snapshot":
+        snapshot = episteme.snapshot(overwrite=True)
+        key = f"snapshots/{snapshot.path.name}"
+        s3.upload_file(str(snapshot.path), environment["S3_BUCKET_SNAPSHOTS"], key)
+        return f"snapshot: {snapshot.notes} note(s) stored as {key}"
+    health = episteme.check_health()
+    if health.delivery_failed:
+        raise RuntimeError(f"{health.delivery_failed} alert(s) could not be delivered")
+    return f"health: {health.findings} found, {health.opened} opened, {health.resolved} resolved"
 
-    episteme = Episteme()
+
+def _publish_anki(s3, engine, collection: str, path: Path):
+    from episteme.anki_answers import Publication, publish_copy, record_failure
+
+    started = datetime.now(UTC)
+    publication = None
     try:
-        if command == "sync":
-            result = episteme.sync()
-            if not result.ok:
-                raise RuntimeError(f"Sync failed: {', '.join(result.failed)}")
-            return f"sync: {result.changed} change(s) in {result.duration_seconds:.1f} s"
-        if command == "snapshot":
-            snapshot = episteme.snapshot(overwrite=True)
-            key = f"snapshots/{snapshot.path.name}"
-            s3.upload_file(str(snapshot.path), environment["S3_BUCKET_SNAPSHOTS"], key)
-            return f"snapshot: {snapshot.notes} note(s) stored as {key}"
-        health = episteme.check_health()
-        if health.delivery_failed:
-            raise RuntimeError(f"{health.delivery_failed} alert(s) could not be delivered")
-        return f"health: {health.findings} found, {health.opened} opened, {health.resolved} resolved"
-    finally:
-        episteme.data.close()
+        published, digest = fetch_collection(s3, collection, path)
+        publication = Publication(collection, digest, datetime.fromisoformat(published))
+        run_id = publish_copy(engine, path, publication, started)
+    except Exception as error:
+        try:
+            record_failure(engine, collection, started, error, publication)
+        except Exception:  # noqa: BLE001 - preserve the original failure if recording also fails
+            logger.warning("Could not record the failed Anki publication in PostgreSQL.")
+        raise
+    logger.info("Validated daily Anki answers in run %d.", run_id)
+    return publication
+
+
+def _retain_anki_copy(s3, bucket: str, path: Path, publication, now: datetime, max_bytes: int) -> None:
+    """Keep distinct validated inputs for 30 days within the dedicated bucket budget."""
+    prefix = "anki-raw/"
+    retained = {}
+    cutoff = now - timedelta(days=30)
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
+        for item in page.get("Contents", []):
+            key = item["Key"]
+            if not re.fullmatch(r"anki-raw/[0-9a-f]{64}\.anki2", key):
+                continue
+            if item["LastModified"] <= cutoff:
+                s3.delete_object(Bucket=bucket, Key=key)
+            else:
+                retained[key] = item["Size"]
+    key = f"{prefix}{publication.digest}.anki2"
+    if key in retained or publication.published_at <= cutoff:
+        return
+    if sum(retained.values()) + path.stat().st_size > max_bytes:
+        raise SourceError("Anki raw retention reached its storage budget.")
+    s3.upload_file(str(path), bucket, key)
 
 
 def main(argv: list[str] | None = None, environment: MutableMapping[str, str] | None = None, s3: Any = None) -> int:

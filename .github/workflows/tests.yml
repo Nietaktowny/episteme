@@ -18,7 +18,7 @@ jobs:
   pytest:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # A SQL Server for the tests of the mssql engine (they skip without one).
+    # Both database engines are required for hosted CI.
     services:
       mssql:
         image: mcr.microsoft.com/mssql/server:2022-latest
@@ -27,6 +27,9 @@ jobs:
           MSSQL_SA_PASSWORD: Episteme_Test1!
         ports:
           - 1433:1433
+        options: >-
+          --health-cmd '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "Episteme_Test1!" -C -b -Q "SELECT 1"'
+          --health-interval 10s --health-timeout 5s --health-retries 12
       postgres:
         image: postgres:18
         env:
@@ -36,6 +39,7 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
     env:
+      TERM: xterm-256color
       EPISTEME_TEST_MSSQL_URL: "mssql://sa:Episteme_Test1!@localhost:1433/master"
       EPISTEME_TEST_POSTGRES_URL: "postgresql://postgres:Episteme_Test1!@localhost:5432/postgres"
     steps:

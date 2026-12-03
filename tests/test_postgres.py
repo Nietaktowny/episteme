@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from anki_collection import WARSAW, sample_collection
-from test_events import LATEST_SCHEMA
 from episteme.anki import AnkiSnapshot
 from episteme.database import Database, MigrationError
 from episteme.database._postgres import PostgresEngine, connection_url, is_transient, translate
@@ -24,6 +23,9 @@ from test_views import make_world, write
 from test_views_docs import SAMPLE
 
 pytest.importorskip("psycopg", reason="the postgres extra is not installed")
+
+
+LATEST_SCHEMA = "19"
 
 
 def settings_for(url: str, **kwargs) -> DataSettings:
@@ -429,14 +431,19 @@ def same_day(twins) -> bool:
 class TestViewsMatchDuckDB:
     def test_the_same_views_exist(self, twins):
         duck, sql = twins
-        assert set(sql.views()) == set(duck.views())
+        assert set(sql.views()) - {
+            "anki_answers_counts_v1", "anki_answers_daily_v1", "anki_answers_status_v1",
+        } == set(duck.views())
 
     def test_every_view_has_a_description(self, twins):
         assert all(comment for comment in twins[1].views().values())
 
     def test_the_same_tables_and_indexes_exist(self, twins):
         duck, sql = twins
-        assert set(sql.tables()) == set(duck.tables()) and set(sql.indexes()) == set(duck.indexes())
+        assert set(sql.tables()) - {
+            "anki_answers_runs", "anki_answers_daily_versions_v1", "anki_review_revisions",
+        } == set(duck.tables())
+        assert set(sql.indexes()) - {"anki_review_revisions_active"} == set(duck.indexes())
 
     @pytest.mark.parametrize("table", ["notes", "tasks", "anki_decks", "anki_cards", "anki_reviews"])
     def test_the_same_columns(self, twins, table: str):
