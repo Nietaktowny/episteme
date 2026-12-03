@@ -3,8 +3,8 @@
 Episteme's database is an ETL database in three layers: **bronze**, **silver** and **gold**.
 
 Sections marked *Decided* are the owner's decisions of 2026-12-03 and guide all later work. Sections marked
-*Proposed* are the suggested way to carry them out and may change during design. None of this is implemented yet;
-see [What exists today](#what-exists-today).
+*Proposed* are the suggested way to carry them out and may change during design. Only the [bronze layer](bronze.md)
+is implemented; see [What exists today](#what-exists-today).
 
 ## The layers (decided)
 
@@ -30,44 +30,11 @@ downstream from it, for example after a metric changes.
 - Every row names its source system, and every source system is clearly specified.
 - Appending is easy: a new field, entity or source needs no change to the table.
 
-### Shape (proposed)
+### Shape
 
-Two tables:
-
-| Table | One row per | Columns |
-|---|---|---|
-| `bronze.ingestion` | input that was fetched | ingestion id, source system, input digest, publication time, observation time, producer version, record counts, status, error |
-| `bronze.record` | new, changed or vanished source record | source system, entity, natural key, ingestion id, content hash, payload version, deleted flag, payload (JSON) |
-
-`bronze.record` uses the natural key (source system, entity, natural key, ingestion id) as its primary key.
-
-- **Append only.** A row is never updated. A disappearance is a new row with the deleted flag. An unchanged input
-  adds an ingestion and no records.
-- **State as of an ingestion** is the latest record of each key from accepted ingestions up to it, leaving out the
-  deleted ones.
-- **Payloads are raw.** Keep source values and names. Cleaning and typing belong to silver.
-- **Capture broadly.** What was not captured cannot be reproduced. Values that change only because time passes are
-  not captured.
-- **A suspicious input is quarantined**, for example one that would delete a large part of the vault. It is recorded,
-  and silver and the state as of any time ignore it. It may be released only while no later input was accepted;
-  otherwise fetch a fresh one.
-
-### Source systems (proposed)
-
-| Source system | Input | Entities and natural keys |
-|---|---|---|
-| `obsidian` | `vault` bucket of ObsidianVault | note (path), task (task id) |
-| `anki` | `collection` bucket of AnkiCollection | review (review id), card (card id), note (note id), deck (deck id), deck options (preset id), note type (note type id), collection (one) |
-
-A new source is added to this table with its input contract, entities, keys, time basis and privacy rules before
-it is loaded.
-
-### Content
-
-Today Episteme stores no flashcard text and no note body, and bronze keeps that rule: notes carry their whole
-frontmatter, size and a hash of the body. Reproduction therefore covers the captured fields. A future metric that
-needs the text, such as word counts or links, can only start when its input is captured. Changing this is an open
-decision.
+Decided: three tables, for inputs, changed records and note bodies. **Bodies of all notes and templates are kept**,
+so that their changes can be followed; flashcard text is not. The tables, sources, payloads, quarantine and reading
+rules are described in [bronze layer](bronze.md).
 
 ## Silver (decided)
 
@@ -230,21 +197,20 @@ laptop. It reads gold.
 
 | Question | Options and recommendation |
 |---|---|
-| Should bronze capture note bodies or card text? | Not recommended until a metric needs it. |
+| Should bronze capture card text? | Not recommended until a metric needs it. |
 | How long is bronze kept? | Proposed: without limit, watching the size. |
 | Which time basis do vault metrics use? | Proposed: observation time, with frontmatter dates where a note states them. |
 
 ## What exists today
 
-Everything is in one schema, `episteme`: current mirrors (`notes`, `tasks`, `anki_*`), the
+The [bronze layer](bronze.md) is in the schema `bronze`. Everything else is in the schema `episteme`: current mirrors (`notes`, `tasks`, `anki_*`), the
 [event log](events.md), health views, a small star schema and the [daily Anki answers](anki-daily-answers.md)
 tables. The event log page calls `events` "bronze"; that is an earlier, narrower use of the word, and `events` does
 not allow state to be reproduced.
 
 ## Path from here (proposed)
 
-1. **Bronze.** Create the two tables, with their protecting triggers, and load both sources beside the current sync. The first Anki load includes the
-   whole review log; vault state starts with the first load.
+1. **Bronze.** Implemented, see [bronze layer](bronze.md).
 2. **Silver.** The static dimensions and the dimension and fact contracts first; then reviews, cards and decks,
    then notes and tasks. Add the rebuild command.
 3. **Gold.** Move daily Anki answers here, check it against the current values, then add further metrics.

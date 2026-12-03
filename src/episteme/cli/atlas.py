@@ -72,7 +72,8 @@ def _safe_relative(key: str) -> PurePosixPath:
 
 def fetch_vault(s3: Any, bucket: str, destination: Path, minimum_notes: int = 100,
                 max_age: timedelta = timedelta(hours=6), attempts: int = 3,
-                sleep: Callable[[float], None] | None = None, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> int:
+                sleep: Callable[[float], None] | None = None, now: Callable[[], datetime] = lambda: datetime.now(UTC),
+                received: dict[str, Any] | None = None) -> int:
     """Download the notes of the published vault into the empty folder ``destination``.
 
     Each note gets the modification time the vault app published, so that its age is the note's and not the
@@ -86,6 +87,7 @@ def fetch_vault(s3: Any, bucket: str, destination: Path, minimum_notes: int = 10
             syncing it would record the missing notes as deleted.
         max_age: The publisher rewrites its manifest while it is in step with Obsidian. An older one means
             it has stopped, and syncing it would report stale notes as current.
+        received: If given, it is filled with the manifest of the copy that was downloaded.
 
     Returns:
         The number of notes downloaded.
@@ -124,6 +126,8 @@ def fetch_vault(s3: Any, bucket: str, destination: Path, minimum_notes: int = 10
             for stale in destination.rglob(f"*{NOTE_SUFFIX}"):
                 if stale.relative_to(destination).as_posix() not in notes:
                     stale.unlink()
+            if received is not None:
+                received.update(manifest)
             return len(notes)
         logger.warning("The vault copy changed while it was read (attempt %d of %d).", attempt, attempts)
         (sleep or time.sleep)(20 * attempt)
@@ -232,16 +236,36 @@ def run(command: str, environment: MutableMapping[str, str], work: Path, s3: Any
 
 def _run_job(command, environment, work, s3, episteme):
     collection = environment.get("ANKI_COLLECTION_S3_BUCKET_COLLECTION") if command == "sync" else None
-    if command in ("sync", "snapshot"):
-        started = time.perf_counter()
-        notes = fetch_vault(s3, environment["OBSIDIAN_VAULT_S3_BUCKET_VAULT"], work / "vault",
-                            minimum_notes=int(environment.get("ATLAS_MINIMUM_NOTES", "100")))
-        logger.info("Downloaded %d notes in %.1f s.", notes, time.perf_counter() - started)
-    publication = None
     path = work / "anki" / "collection.anki2"
+    postgres = episteme.settings.data.engine == "postgres"
+    failures: list[str] = []
+    vault_error = None
+    fetched = None
+    if command == "sync" and postgres:
+        # Bronze first, each source on its own: what one source or a later step refuses must not lose the other.
+        manifest: dict[str, Any] = {}
+        try:
+            _download_vault(s3, environment, work, manifest)
+        except Exception as error:  # nothing later may run on a partly downloaded vault
+            vault_error = error
+            _record_bronze_failure(episteme.data.engine, "obsidian", datetime.now(UTC), error, None)
+        else:
+            if not _bronze_vault(episteme.data.engine, work / "vault", manifest):
+                failures.append("obsidian")
+        if collection:
+            try:
+                fetched = _bronze_anki(s3, episteme.data.engine, collection, path)
+            except Exception:
+                logger.exception("The Anki copy was not taken into bronze.")
+                failures.append("anki")
+        if vault_error is not None:
+            raise vault_error
+    elif command in ("sync", "snapshot"):
+        _download_vault(s3, environment, work)
+    publication = None
     if collection:
-        if episteme.settings.data.engine == "postgres":
-            publication = _publish_anki(s3, episteme.data.engine, collection, path)
+        if postgres:
+            publication = _publish_anki(s3, episteme.data.engine, collection, path, fetched)
         else:
             published, _ = fetch_collection(s3, collection, path)
             logger.info("Downloaded the Anki collection published %s.", published)
@@ -256,6 +280,8 @@ def _run_job(command, environment, work, s3, episteme):
                 raise SourceError("Anki raw retention needs a dedicated private bucket.")
             _retain_anki_copy(s3, archive, path, publication, datetime.now(UTC),
                               int(environment["ATLAS_ANKI_RAW_MAX_BYTES"]))
+        if failures:
+            raise RuntimeError(f"Synced, but not taken into bronze: {', '.join(failures)}")
         return f"sync: {result.changed} change(s) in {result.duration_seconds:.1f} s"
     if command == "snapshot":
         snapshot = episteme.snapshot(overwrite=True)
@@ -268,13 +294,75 @@ def _run_job(command, environment, work, s3, episteme):
     return f"health: {health.findings} found, {health.opened} opened, {health.resolved} resolved"
 
 
-def _publish_anki(s3, engine, collection: str, path: Path):
+def _download_vault(s3, environment, work: Path, received: dict[str, Any] | None = None) -> None:
+    started = time.perf_counter()
+    notes = fetch_vault(s3, environment["OBSIDIAN_VAULT_S3_BUCKET_VAULT"], work / "vault",
+                        minimum_notes=int(environment.get("ATLAS_MINIMUM_NOTES", "100")), received=received)
+    logger.info("Downloaded %d notes in %.1f s.", notes, time.perf_counter() - started)
+
+
+def _bronze_vault(engine, root: Path, manifest: dict[str, Any]) -> bool:
+    """Take the downloaded vault into bronze. A failure is recorded and logged; returns whether it succeeded."""
+    from episteme import bronze
+
+    observed = datetime.now(UTC)
+    source = None
+    try:
+        files = manifest["files"]
+        source = bronze.Input("obsidian", bronze.vault_digest(files),
+                              datetime.fromisoformat(manifest["updatedAt"].replace("Z", "+00:00")))
+        _log_loaded(source, bronze.load(engine, source, bronze.vault_records(root, files), observed))
+    except Exception as error:
+        _record_bronze_failure(engine, "obsidian", observed, error, source)
+        logger.exception("The vault was not taken into bronze.")
+        return False
+    return True
+
+
+def _bronze_anki(s3, engine, collection: str, path: Path) -> tuple[str, str]:
+    """Download the Anki copy and take it into bronze. Returns what was downloaded, for the steps after."""
+    from episteme import bronze
+    from episteme.anki import AnkiSnapshot
+
+    observed = datetime.now(UTC)
+    source = None
+    try:
+        published, digest = fetch_collection(s3, collection, path)
+        source = bronze.Input("anki", digest, datetime.fromisoformat(published.replace("Z", "+00:00")))
+
+        def records():  # opened only if the copy differs from the last accepted one
+            with AnkiSnapshot.open(path) as snapshot:
+                yield from bronze.anki_records(snapshot)
+
+        _log_loaded(source, bronze.load(engine, source, records(), observed))
+    except Exception as error:
+        _record_bronze_failure(engine, "anki", observed, error, source)
+        raise
+    return published, digest
+
+
+def _log_loaded(source, loaded) -> None:
+    logger.info("Bronze %s: ingestion %d, %d record(s) changed.", source.source, loaded.ingestion_id, loaded.changed)
+
+
+def _record_bronze_failure(engine, source: str, observed: datetime, error: Exception, fetched) -> None:
+    from episteme import bronze
+
+    if isinstance(error, bronze.Quarantined):  # already written, with its records
+        return
+    try:
+        bronze.record_failure(engine, source, observed, error, fetched)
+    except Exception:  # noqa: BLE001 - preserve the original failure if recording also fails
+        logger.warning("Could not record the failed %s input in bronze.", source)
+
+
+def _publish_anki(s3, engine, collection: str, path: Path, fetched: tuple[str, str] | None = None):
     from episteme.anki_answers import Publication, publish_copy, record_failure
 
     started = datetime.now(UTC)
     publication = None
     try:
-        published, digest = fetch_collection(s3, collection, path)
+        published, digest = fetched or fetch_collection(s3, collection, path)
         publication = Publication(collection, digest, datetime.fromisoformat(published))
         run_id = publish_copy(engine, path, publication, started)
     except Exception as error:
