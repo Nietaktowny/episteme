@@ -17,7 +17,7 @@ over time?**
 
 1. **Collecting** data from the published copies of the vault and the Anki collection.
 2. **Validating** it. An input that fails its checks is not published, and the last good result stays readable.
-3. **Refining** it into history: facts, revisions and observed states, with their provenance.
+3. **Refining** it into history in [bronze, silver and gold layers](data-architecture.md), with provenance.
 4. **Defining learning metrics.** Episteme is the single place where a historical learning metric is defined.
    Each has a name, a version, a grain, a time basis and its coverage.
 5. **Serving** that history to consumers.
@@ -47,17 +47,17 @@ Removing any of them is a separate change.
 ## Order of work
 
 1. This page.
-2. [State history](state-history.md): record what cannot be rebuilt later.
-3. Evidence of upstream freshness for the Anki copy ([proposal](anki-production-readiness.md#minimal-ankicollection-publisher-proposal)).
-4. Versioned learning metrics.
-5. Read-only access through an EpistemeMCP, then Power BI on the same views.
+2. [Bronze](data-architecture.md#path-from-here-proposed): record what cannot be rebuilt later.
+3. Silver, then gold with versioned metrics.
+4. Evidence of upstream freshness for the Anki copy ([proposal](anki-production-readiness.md#minimal-ankicollection-publisher-proposal)).
+5. Read-only access through an EpistemeMCP, then Power BI on the same gold metrics.
 
 | Question | Candidate metrics | History available |
 |---|---|---|
 | How much do I study? | Answers (published), study time, active days | The review log |
 | How well do I remember? | Retention, rating distribution | The review log |
-| Is what I know growing? | Mature cards, backlog | From state history on |
-| Is my knowledge base growing? | Evergreen notes, sources consumed | Partly from frontmatter dates, fully from state history on |
+| Is what I know growing? | Mature cards, backlog | From the first bronze load on |
+| Is my knowledge base growing? | Evergreen notes, sources consumed | Partly from frontmatter dates, fully from the first bronze load on |
 | Do notes become cards? | Ankified share, time to ankify | Partly from `ankified_date` |
 
 Only [daily Anki answers](anki-daily-answers.md) is implemented.

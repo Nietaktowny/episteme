@@ -5,6 +5,10 @@ append-only table, `events`, that records what happened, when, and to what. It i
 starts with "how often", "since when" or "how long": how many evergreen notes a week, how long a violation stays
 open, whether the last sync ran.
 
+!!! note
+    The layer names on this page describe the event log only. The database's layers are defined in the
+    [data architecture](data-architecture.md).
+
 It is built in layers, a small simulation of a medallion architecture, so that the data can evolve:
 
 | Layer | What | Where |
