@@ -81,6 +81,7 @@ Silver holds validated, cleaned and deduplicated data, modelled for analysis in 
   rules for working with them. Thin views over them may simplify queries for current values.
 - **Every dimension has labels** for gold and for BI tools such as Power BI, so that a matrix pivoted over a
   dimension has readable column names.
+- **Every dimension also has descriptions**, apart from its labels.
 - **Every fact has a last-update field.** Facts are immutable, append-only events unless a change is truly necessary.
 - **Soft deletion is preferred** over hard deletion.
 - **Triggers may automate** work where needed.
@@ -95,6 +96,7 @@ A dimension that changes is a slowly changing dimension of type 2 with two surro
 | `<name>_key` | Durable surrogate key: the **entity**, the same in all its versions |
 | natural key | The source identifier, such as a card id or a note path |
 | `<name>_label` | Readable name of the entity in this version |
+| `<name>_description` | What the entity or value is, in a sentence |
 | `<name>_sort` | Order of the labels |
 | attributes | Typed source values |
 | `valid_from`, `valid_to` | Half-open validity period; the current version has `valid_to = 'infinity'` |
@@ -134,6 +136,14 @@ deleted entities, which stay marked. So an "as is" join never drops facts.
 - Label columns carry the dimension name (`deck_label`), so they stay distinct in a wide table. Gold passes them on
   with their sort columns.
 - A label states what the source says. Groupings that follow a business rule are labelled in gold.
+
+**Descriptions:**
+
+- Every dimension row has a `<name>_description` in plain language, for tooltips and for agents. It is never null.
+- Static dimensions have written descriptions, for example what the rating `Again` means.
+- For entities from a source, use a description the source provides, else compose one from its attributes. Never
+  use card text or a note body.
+- Gold passes descriptions on with the labels.
 
 ### Fact contract (proposed)
 
