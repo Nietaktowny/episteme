@@ -99,7 +99,7 @@ fronts, repeatedly failed cards, and how long new and suspended cards have waite
 | 1. Subjects and focus (done) | subject dimension; Anki splits, ratings, study days, cards created; focus from Anki signals | totals equal those before, and months the owner remembers look right |
 | 2. Knowledge flow (done) | notes created redefined, sources, gaps, ankification; vault signals in focus; [how Anki areas grow](#how-anki-areas-grow) | counts match hand checks in the vault |
 | 3. Knowledge held (done) | cards held, backlog | today's figures reconcile with Anki, differences explained |
-| 4. Projects and tasks | projects, project updates, tasks; splits of notes written | monthly counts match the vault |
+| 4. Projects and tasks (done) | projects, project updates, tasks; splits of notes written | monthly counts match the vault |
 | 5. Daily notes and reviews | daily notes, weekly reviews | empty and written days match sampled notes |
 | 6. Vault and Anki health | findings and ages, with history | the same findings as the old rules, differences explained |
 | 7. Afterwards | documentation search and site for the EpistemeMCP, then [Anki freshness](anki-production-readiness.md#minimal-ankicollection-publisher-proposal) | |
