@@ -14,6 +14,7 @@ Version 0.9.0, also that day, adds silver for the vault.
 Version 0.10.0, also that day, adds the silver rebuild and the first of the [gold layer](gold.md).
 Version 0.11.0, also that day, adds more metrics and the [EpistemeMCP](mcp.md).
 Version 0.12.0, also that day, splits the Anki metrics by subject, topic and deck and adds focus.
+Version 0.12.1, also that day, reads the tasks moved by the Task Archiver plugin (see [Rollout of 0.12.1](#rollout-of-0121)).
 
 ## What the jobs do
 
@@ -279,3 +280,14 @@ used 58 MiB of its 192. Over its whole range, recall of due reviews was 89 % and
 Alert delivery (no sinks are configured), the CLI's write commands
 and the TUI against the Atlas database, restoring to a chosen moment in the past, and an OAuth client connected to the
 EpistemeMCP.
+
+## Rollout of 0.12.1
+
+All times Warsaw, 2026-12-04. Built from commit `dd0a045` as `episteme` `sha256:bdfd1ccc...` and `episteme-mcp`
+`sha256:a993a5a4...`; promoted by atlas-apps commit `eac4a9f`. There is no new migration.
+
+A sync the owner started at 19:49 ran 0.12.1 and succeeded: 937 notes, 313 tasks (31 before), no findings of an
+out-of-memory kill on PostgreSQL. Completed tasks by month, all dated by the vault: February 16, March 39, April 50,
+May 40, June 15, July 21, August 22, September 54, October 23, November 25. They equal the count on a local copy of
+the vault, plus one each in March, July and August for the three task lines that were given a missing id that day.
+Both Argo CD applications were Synced and Healthy, and an unsigned request to the MCP endpoint got 401.
