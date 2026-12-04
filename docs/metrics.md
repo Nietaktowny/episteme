@@ -48,8 +48,8 @@ Vault metrics split by note type, folder, lane and archived, plus subject or top
 | `vault.tasks_created` | tasks with an id created; days with a new task and the gaps between them | stated dates | 4 |
 | `vault.tasks_completed` | completed tasks that have an id; share done by the due date, days late | stated dates | 4 |
 | `vault.tasks_overdue` | open tasks past their due date on a day | stated dates; moved due dates from the first load | 4 |
-| `vault.daily_notes` | days with a daily note, days with own text under Thoughts (not empty or the placeholder), words, gaps | every daily note, archived too | 5 |
-| `vault.reviews` | weekly reviews, the days and daily notes each covers, days since and between them, whether "My review" is filled in | ranges where a review states them, else its date | 5 |
+| `vault.daily_notes` | days with a daily note, days with own text under Thoughts (not empty or the placeholder), words, gaps | every daily note, archived too; copies of a day count once | 5 |
+| `vault.reviews`, `vault.review_age` | weekly reviews, the days and daily notes each covers, days since and between them, whether "My review" is filled in | ranges where a review states them, else its date | 5 |
 
 Task counts say nothing about the size of the work and are context for the rhythm and the due dates.
 
@@ -100,7 +100,7 @@ fronts, repeatedly failed cards, and how long new and suspended cards have waite
 | 2. Knowledge flow (done) | notes created redefined, sources, gaps, ankification; vault signals in focus; [how Anki areas grow](#how-anki-areas-grow) | counts match hand checks in the vault |
 | 3. Knowledge held (done) | cards held, backlog | today's figures reconcile with Anki, differences explained |
 | 4. Projects and tasks (done) | projects, project updates, tasks; splits of notes written | monthly counts match the vault |
-| 5. Daily notes and reviews | daily notes, weekly reviews | empty and written days match sampled notes |
+| 5. Daily notes and reviews (done) | daily notes, weekly reviews | empty and written days match sampled notes |
 | 6. Vault and Anki health | findings and ages, with history | the same findings as the old rules, differences explained |
 | 7. Afterwards | documentation search and site for the EpistemeMCP, then [Anki freshness](anki-production-readiness.md#minimal-ankicollection-publisher-proposal) | |
 

@@ -93,7 +93,7 @@ that add to 1; a subject without a listed group is `Ungrouped`. The Anki splits 
 
 | Table | One row per | Notes |
 |---|---|---|
-| `dim_note` | version of a note | path, title, folder, type, status, kind, lane, domain, topics, links, source properties and dates; of a project, its log days and Definition of Done boxes |
+| `dim_note` | version of a note | path, title, folder, type, status, kind, lane, domain, topics, links, source properties and dates; of a project, its log days and Definition of Done boxes; words of a daily note's Thoughts and of a review's My review; the range a note states |
 | `dim_task` | version of a task with an id | text, note, priority, recurrence, creation date |
 | `dim_lane` | version of a lane | whether a note in `20_Lanes` defines it, and which |
 | `dim_domain`, `dim_topic` | cleaned value | |
@@ -105,8 +105,13 @@ that add to 1; a subject without a listed group is `Ungrouped`. The Anki splits 
 
 - **Projects.** Of a note of the type project, the days of the headings under `## Log` that begin with a date
   (`log_days`), and the checkboxes under `## Definition of Done`, all and ticked. Code blocks are not read.
+- **Daily notes and reviews.** Of a note of the type daily_note, the words under `# Thoughts` (`thought_words`),
+  without the template's placeholder; of a weekly_review, the words under `# My review` (`review_words`), without
+  quoted lines, in which the template asks. Headings, checkbox marks and code blocks are not words. Empty without the
+  heading. `start_range` and `end_range` become `range_start_on` and `range_end_on`. The words themselves are not kept
+  in silver.
 - **Versions.** A note gets a new version when something the dimension states changes: path, properties, topics, links,
-  label, or what a project says of its log and boxes. A text edit alone is only a fact. A change of the file's time alone is nothing.
+  label, or what a project says of its log and boxes, or a daily note or review of its words. A text edit alone is only a fact. A change of the file's time alone is nothing.
 - **Type.** The type a note writes; else the type its folder implies; templates are `template` whatever they write.
   The folder rules are Episteme's defaults, not the job's settings.
 - **Renames.** The same note under a new path when exactly one removed and one added note of an ingestion have

@@ -32,7 +32,8 @@ STATUSES = {
 SOURCE_KINDS = {"article", "book", "docs", "video", "course", "chat"}
 #: Date properties, and the column each becomes.
 DATE_PROPERTIES = {"created": "created_on", "updated": "updated_on", "closed_date": "closed_on",
-                   "consumed_on": "consumed_on", "ankified_date": "ankified_on"}
+                   "consumed_on": "consumed_on", "ankified_date": "ankified_on",
+                   "start_range": "range_start_on", "end_range": "range_end_on"}
 
 _REASONS = {
     "unreadable_properties": "The properties of the note cannot be read.",
@@ -59,6 +60,9 @@ _ONE_LINK = re.compile(r"\[\[([^\[\]]+?)\]\]")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 _CHECKBOX = re.compile(r"^[\s>]*[-*+]\s+\[(.)\](?:\s|$)")
 _ENTRY_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})\b")
+_CHECKBOX_MARK = re.compile(r"^[\s>]*[-*+]\s+\[.\]")
+#: What the daily note template writes under "Thoughts" until the owner writes there.
+_PLACEHOLDER = re.compile(re.escape("(What come to my mind today)"), re.I)
 
 
 def code(value: str, lane: bool = False) -> str | None:
@@ -196,6 +200,34 @@ def project_sections(body: str) -> tuple[list[date], int, int]:
     return sorted(entries), boxes, ticked
 
 
+def section_words(body: str, title: str, prompts: bool = False) -> int | None:
+    r"""The words written under the level-1 heading ``title``, up to the next one; ``None`` without such a heading.
+    Headings, code blocks, checkbox marks and the placeholder of the daily note are not words, nor, with ``prompts``,
+    are quoted lines: the review template asks its questions in them.
+
+    Examples:
+        >>> section_words("# Thoughts\n\n(What come to my mind today)\n# Tasks\nmore", "Thoughts")
+        0
+        >>> section_words("# Thoughts\n## Work\n- [x] done it\n> as said\n```\ncode\n```", "thoughts")
+        4
+        >>> section_words("# My review\n## What mattered?\n> A question.\n- \n- **Focus:** rest", "My review", prompts=True)
+        2
+        >>> section_words("## Thoughts\nx", "Thoughts") is None
+        True
+    """
+    words, inside, found = 0, False, False
+    for line in ObsidianTasksManager.iter_task_lines(body):
+        heading = _HEADING.match(line)
+        if heading:
+            if len(heading[1]) == 1:
+                inside = heading[2].lower() == title.lower()
+                found = found or inside
+        elif inside and not (prompts and line.lstrip().startswith(">")):
+            text = _CHECKBOX_MARK.sub("", _PLACEHOLDER.sub("", line))
+            words += sum(any(map(str.isalnum, word)) for word in text.split())
+    return words if found else None
+
+
 @dataclass
 class Note:
     """What one record of a note says. ``lane``, ``domain`` and ``topics`` are cleaned codes."""
@@ -263,7 +295,7 @@ def read_note(path: str, payload: Mapping[str, Any], body: str, aliases: Mapping
         "authors": [], "organization": None, "url": None, "publication_year": None, "template_version": None,
         **{column: None for column in DATE_PROPERTIES.values()},
         "has_readable_properties": readable, "link_targets": links(body, properties),
-        "log_days": [], "dod_boxes": None, "dod_ticked": None,
+        "log_days": [], "dod_boxes": None, "dod_ticked": None, "thought_words": None, "review_words": None,
     })
     if not readable:
         note.finding("", "unreadable_properties", payload.get("frontmatter_error") or "")
@@ -274,6 +306,10 @@ def read_note(path: str, payload: Mapping[str, Any], body: str, aliases: Mapping
     columns = note.columns
     if note_type == "project":
         columns["log_days"], columns["dod_boxes"], columns["dod_ticked"] = project_sections(body)
+    if note_type == "daily_note":
+        columns["thought_words"] = section_words(body, "Thoughts")
+    if note_type == "weekly_review":
+        columns["review_words"] = section_words(body, "My review", prompts=True)
     for name_, column in (("status", "status"), ("kind", "kind")):
         value = properties.get(name_)
         if _empty(value):
@@ -373,7 +409,7 @@ NOTE_COLUMNS = [
     "is_template", "declared_type", "note_type", "note_type_label", "status", "status_label", "kind", "kind_label",
     "lane_key", "lane_text", "area_text", "domain_key", "domain_text", "topic_keys", "link_targets", "authors",
     "organization", "url", "publication_year", "template_version", *DATE_PROPERTIES.values(),
-    "has_readable_properties", "log_days", "dod_boxes", "dod_ticked",
+    "has_readable_properties", "log_days", "dod_boxes", "dod_ticked", "thought_words", "review_words",
 ]
 TASK_COLUMNS = ["task_id", "task_label", "task_description", "task_sort", "task_text", "note_key", "priority",
                 "priority_label", "priority_sort", "recurrence", "depends_on", "created_on"]

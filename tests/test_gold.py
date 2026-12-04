@@ -410,7 +410,7 @@ def test_every_metric_can_be_queried_by_its_definition(database, collection):
     take(database, collection, FIRST)
     take_vault(database, VAULT)
     definitions = rows(database, "SELECT * FROM gold.metric JOIN gold.metric_query USING (metric_code, metric_version)")
-    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 27
+    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 30
     for metric in definitions:
         columns = {row["column_name"] for row in rows(
             database, """SELECT column_name FROM information_schema.columns
@@ -552,6 +552,60 @@ def test_projects_and_tasks(database):
 
     names = ("vault_projects_daily", "vault_project_events_daily", "vault_project_updates_daily",
              "vault_tasks_created_daily", "vault_task_days_daily", "vault_tasks_done_daily", "vault_tasks_overdue_daily")
+    before = [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names]
+    silver.rebuild(database.engine)
+    assert [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names] == before
+
+
+def test_daily_notes_and_weekly_reviews(database):
+    logs, archive, reviews = "00_Inbox/daily_log", "40_Archive/Archived Inputs/daily_logs", "00_Inbox/weekly_review"
+
+    def daily(thoughts):
+        return f"---\ntype: daily_note\n---\n# Thoughts\n\n{thoughts}\n\n# Tasks overview\nNot a thought.\n"
+
+    def review(created, start, end, text):
+        return (f"---\ntype: weekly_review\ncreated: {created}\nstart_range: {start}\nend_range: {end}\n---\n"
+                f"# Weekly Review\nGenerated.\n# My review\n## What mattered?\n> A question.\n\n{text}\n# Next period\nLater.")
+
+    vault = {
+        f"{archive}/2026-10-27.md": daily("(What come to my mind today)"),
+        f"{archive}/2026-10-27 1.md": daily("Two words"),
+        f"{archive}/2026-10-30.md": daily("(What come to my mind today)\nGood day today"),
+        f"{archive}/2026-10-31_Takeover.md": daily("Not a daily note"),
+        f"{logs}/2026-11-01.md": "# Thoughts\n\n# Tasks overview\n",
+        f"{reviews}/weekly_review_2026-10-28.md": "# Weekly Review\nOld form.",
+        f"{reviews}/weekly_review_2026-10-29.md": review("2026-10-29", "2026-10-24", "2026-10-28", "- "),
+        f"{reviews}/weekly_review_2026-11-02.md": review("2026-11-01", "2026-10-30", "2026-11-01", "- It went well"),
+        "99_Templates/daily.md": daily("(What come to my mind today)"),
+    }
+    take_vault(database, vault)  # 2 November
+
+    def found(relation, measures, where="true"):
+        return {k[0][5:]: v for k, v in amounts(database, relation, measures, "day", where=where).items()}
+
+    days = ("days", "days_with_note", "days_with_own_text", "daily_notes", "words", "days_since_previous_note",
+            "with_previous_note", "days_since_previous_written", "with_previous_written")
+    assert found("vault_daily_notes_daily", days) == {
+        "10-27": (1, 1, 1, 2, 2, 0, 0, 0, 0), "10-28": (1, 0, 0, 0, 0, 0, 0, 0, 0),
+        "10-29": (1, 0, 0, 0, 0, 0, 0, 0, 0), "10-30": (1, 1, 1, 1, 3, 3, 1, 3, 1),
+        "10-31": (1, 0, 0, 0, 0, 0, 0, 0, 0), "11-01": (1, 1, 0, 1, 0, 2, 1, 0, 0),
+        "11-02": (1, 0, 0, 0, 0, 0, 0, 0, 0)}
+    covered = ("reviews", "with_range", "range_days", "daily_notes_covered", "written_days_covered")
+    assert found("vault_reviews_daily", covered) == {
+        "10-28": (1, 0, 0, 0, 0), "10-29": (1, 1, 5, 1, 1), "11-01": (1, 1, 3, 2, 1)}
+    between = ("days_since_previous", "with_previous", "days_not_covered", "days_covered_twice", "with_previous_range")
+    assert found("vault_reviews_daily", between) == {"10-29": (1, 1, 0, 0, 0), "11-01": (3, 1, 1, 0, 1)}
+    filled = ("with_my_review", "my_review_filled", "my_review_words")
+    assert found("vault_reviews_daily", filled) == {"10-29": (1, 0, 0), "11-01": (1, 1, 3)}
+    assert found("vault_review_age_daily", ("days_since_review", "days_since_covered")) == {
+        "10-29": (0, 1), "10-30": (1, 2), "10-31": (2, 3), "11-02": (1, 1)}
+
+    vault[f"{logs}/2026-11-01.md"] = "# Thoughts\nWritten later\n"
+    take_vault(database, vault, 24)  # 3 November
+    assert found("vault_daily_notes_daily", ("days_with_own_text", "words"), "day = DATE '2026-11-01'") == {
+        "11-01": (1, 2)}
+
+    names = ("vault_daily_notes_daily", "vault_reviews_daily", "vault_review_age_daily")
     before = [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names]
     silver.rebuild(database.engine)
     assert [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names] == before
