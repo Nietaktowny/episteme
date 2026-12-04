@@ -26,7 +26,8 @@ Anki and Obsidian tools instead.
 For where attention went, and how that shifted, start with focus. Otherwise start with list_metrics, then
 query_metric. When you report a value, say which metric and range it is, and mention what
 limits it: a stale source, partial days, or items a metric leaves out. A day that is not covered is unknown, not zero.
-Do not add up or average ratios; query a longer period instead."""
+Do not add up or average ratios; query a longer period instead. A metric's stock_measures say how much there was at
+the end of a day: over a period they are those of its last day."""
 
 _READS = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 
@@ -78,12 +79,13 @@ def build(gold: Gold, hosts: list[str] | None = None, path: str = "/mcp") -> Fas
     @server.tool(annotations=_READS)
     async def focus(end_day: str | None = None, days: int = 90, level: str = "group",
                     limit: int = 20) -> dict[str, Any]:
-        """Where learning attention went: shares of study time, cards started and cards created by subject, in a window
-        of days ending on a date, and the change in percentage points from the window before. The signals are
-        separate; do not blend them. Unknown is activity without a subject.
+        """Where learning attention went: shares by subject or topic in a window of days ending on a date, and the
+        change in percentage points from the window before. Signals: Anki study time, cards started and cards created;
+        vault Evergreen notes created and ankified (group and subject levels); sources consumed (topic level). The
+        signals are separate; do not blend them. Unknown is activity without a subject or topic.
 
         Args:
-            end_day: Last day of the window, YYYY-MM-DD. Default: the last covered day.
+            end_day: Last day of the window, YYYY-MM-DD. Default: the last day both sources cover.
             days: Length of the window.
             level: group, subject or topic.
             limit: How many rows of each signal, largest first.

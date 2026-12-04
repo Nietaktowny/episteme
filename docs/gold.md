@@ -32,7 +32,11 @@ measures can be added over days and over its dimensions. A ratio is divided only
 | `anki.study_days.daily` 1 | `anki_study_days_daily` | `study_days`, `days`; ratio `share_of_days` | none |
 | `anki.cards_started.daily` 2 | `anki_cards_started_split_daily` | `cards_started` | Anki splits |
 | `anki.cards_created.daily` 1 | `anki_cards_created_daily` | `cards_created` | Anki splits |
-| `vault.notes_created.daily` 1 | `vault_notes_created_daily` | `notes_created`, `dated_by_vault`, `dated_by_observation` | `note_type_label`, `lane_label`, as is |
+| `vault.notes_created.daily` 2 | `vault_notes_created_split_daily` | `notes_created`, `dated_by_vault`, `dated_by_observation` | `note_type_label`, Vault splits |
+| `vault.sources_consumed.daily` 1 | `vault_sources_consumed_daily` | `sources_consumed` | `kind_label`, Vault splits |
+| `vault.ankified.daily` 1 | `vault_ankified_daily` | `notes_ankified`, `days_to_ankify`, `with_creation_date`; ratio `mean_days_to_ankify` | Vault splits |
+| `vault.knowledge_gaps.daily` 1 | `vault_knowledge_gaps_daily` | `open_gaps` (stock), `gaps_added`, `gaps_filled`, `gaps_removed` | `folder_label`, `lane_label`, as is |
+| `vault.ankification.daily` 1 | `vault_ankification_daily` | `evergreen_notes`, `ankified_notes`, `changed_since_ankified` (all stocks); ratios `ankified_share`, `changed_share` | Vault splits |
 | `vault.tasks_completed.daily` 1 | `vault_tasks_completed_daily` | `tasks_completed`, `dated_by_vault`, `dated_by_observation` | `lane_label`, as is |
 | `vault.notes_written.daily` 1 | `vault_notes_written_daily` | `note_days` | `note_type_label`, `lane_label`, as was |
 
@@ -46,6 +50,13 @@ The exact filters and coverage rules are in `gold.metric`.
   Cards deleted before Episteme saw them are Unknown in every split.
 - **Small samples:** a ratio over fewer than 30 reviews or answers is named in the row's `small_sample` by the
   EpistemeMCP; the limit is in `gold.metric_query.ratios`.
+- **Vault splits** are `folder_label`, `archive_label`, `lane_label`, `subject_group_label`, `subject_label` and
+  `topic_label`, as is. A note's subject is its `domain`; sources have none. A note with several topics is split equally.
+- **Stocks** (`gold.metric_stock`) say how much there was at the end of a day. Add them over dimensions, never over
+  days: over a period, take its last covered day, as the EpistemeMCP does.
+- **Empty files** are not notes yet: they do not count as created. Empty Evergreen files are the knowledge gaps.
+- **Ankifying** is what `ankified_date` states. Only the latest date of a note is known from before the first
+  observation. A change of text after it is seen only from the first observation.
 - **Study days** has no splits, since a day with two subjects would count twice.
 - **Cards created** counts every card Episteme knows, by the creation time in its id. Imported cards keep the date
   they were made, so days before the first review exist and are partial.
@@ -72,13 +83,21 @@ of an Anki metric took 0.5 s, activity by deck 1.3 s, a vault metric under 0.1 s
 view's answers, study time, reviews and recalled reviews added up to the collection-wide metrics. 543 notes and 23
 completed tasks had a stated date; 392 notes without one had been there from the start.
 
+Measured on 2026-12-04 on a copy of the local vault, in a PostgreSQL limited to 512 MiB: each vault metric took under
+0.1 s and focus 1.5 s, and no process was killed. Notes created (543), sources consumed (150) and Evergreen notes
+ankified (42) equalled a separate count of the files by month, once two flaws of that count were corrected; 73 open
+gaps and 127 written Evergreen notes matched too.
+
 ## Focus
 
-`learning.focus`, the function `gold.focus(last_day, window_days, level)`, gives each subject group's, subject's or
-topic's share of three signals in the window of days ending on `last_day` (default: the last covered Anki day, 90 days,
-groups): `study_time` in seconds, `cards_started` and `cards_created`. Beside each stand the share in the window of the
+`learning.focus` version 2, the function `gold.focus(last_day, window_days, level)`, gives each subject group's,
+subject's or topic's share of each signal in the window of days ending on `last_day` (default: the last day both Anki
+and the vault cover, 90 days, groups): `study_time` in seconds, `cards_started` and `cards_created` of Anki;
+`evergreen_created` and `evergreen_ankified` of the vault, by group and subject; `sources_consumed`, by topic, since
+sources have no subject. Beside each stand the share in the window of the
 same length before and the change in percentage points. The signals are separate and never blended. Unknown is part of
-the whole. The window before is empty unless the review log reaches back to its first day. `small_sample` marks a row
+the whole. The window before is empty unless the signal's source reaches back to its first day; before the first observation the
+vault holds only what it still states. `small_sample` marks a row
 resting on fewer than 30 answers or cards in both windows.
 
 ```sql

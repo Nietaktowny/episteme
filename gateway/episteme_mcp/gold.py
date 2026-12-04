@@ -17,6 +17,13 @@ from psycopg.rows import dict_row
 PERIODS = {"day": ("day", "day_label"), "week": ("week_sort", "week_label"), "month": ("month_sort", "month_label"),
            "year": ("year_sort", "year_label"), "total": ()}
 ROW_LIMIT = 500
+#: The signals of gold.focus: their source, unit and the levels they exist at.
+SIGNALS = {"study_time": ("anki", "seconds", ("group", "subject", "topic")),
+           "cards_started": ("anki", "cards", ("group", "subject", "topic")),
+           "cards_created": ("anki", "cards", ("group", "subject", "topic")),
+           "evergreen_created": ("obsidian", "notes", ("group", "subject")),
+           "evergreen_ankified": ("obsidian", "notes", ("group", "subject")),
+           "sources_consumed": ("obsidian", "sources", ("topic",))}
 #: The database is small and shared with the jobs: few queries at once, none long, none compiled or parallel.
 SESSION = ("-c default_transaction_read_only=on -c statement_timeout=15000 -c lock_timeout=5000 "
            "-c idle_in_transaction_session_timeout=30000 -c jit=off -c work_mem=4MB -c max_parallel_workers_per_gather=0")
@@ -78,6 +85,7 @@ class Gold:
     @staticmethod
     def _definitions(cursor) -> dict[str, dict]:
         cursor.execute("""SELECT * FROM gold.metric JOIN gold.metric_query USING (metric_code, metric_version)
+                          LEFT JOIN gold.metric_stock USING (metric_code, metric_version)
                           ORDER BY metric_code, metric_version""")
         return {row["metric_code"]: row for row in cursor.fetchall()}  # the latest version of each
 
@@ -124,6 +132,7 @@ class Gold:
                     "grouping": definition["grouping"], "filters": definition["filters"],
                     "coverage_rule": definition["coverage_rule"], "measures": definition["measures"],
                     "ratios": [r["name"] for r in definition["ratios"]], "dimensions": definition["dimensions"],
+                    "stock_measures": definition["stock_measures"] or [],
                     **self._covered(cursor, definition),
                 })
             return found
@@ -179,28 +188,37 @@ class Gold:
             raise QuestionError("limit must be between 1 and 100.")
         end = _day(end_day, "end_day")
         with self._cursor() as cursor:
-            cursor.execute("SELECT min(day) AS first_day, max(day) AS last_day FROM gold.anki_day")
-            covered = cursor.fetchone()
-            if covered["last_day"] is None:
-                raise QuestionError("No Anki day is covered yet.")
-            end = end or covered["last_day"]
-            if not covered["first_day"] <= end <= covered["last_day"]:
-                raise QuestionError(f"end_day must be between {covered['first_day']} and {covered['last_day']}.")
+            cursor.execute("""SELECT 'anki' AS source, min(day) AS first_day, max(day) AS last_day FROM gold.anki_day
+                              UNION ALL
+                              SELECT 'obsidian', min(day), max(day) FROM gold.vault_knowledge_day""")
+            covered = {row["source"]: row for row in cursor.fetchall() if row["last_day"] is not None}
+            if not covered:
+                raise QuestionError("No day is covered yet.")
+            earliest = min(row["first_day"] for row in covered.values())
+            latest = max(row["last_day"] for row in covered.values())
+            end = end or min(row["last_day"] for row in covered.values())  # a day every source has reached
+            if not earliest <= end <= latest:
+                raise QuestionError(f"end_day must be between {earliest} and {latest}.")
             cursor.execute("SELECT * FROM gold.focus(%(end)s::date, %(days)s::integer, %(level)s::text)",
                            {"end": end, "days": days, "level": level})
             found = cursor.fetchall()
-            freshness = self._freshness(cursor, "anki")
+            freshness = self._freshness(cursor)
         first = end - timedelta(days=days - 1)
         before = first - timedelta(days=days)
-        known = before >= covered["first_day"]
-        units = {"study_time": "seconds", "cards_started": "cards", "cards_created": "cards"}
         # A signal with nothing in either window is there, and empty.
-        signals: dict[str, dict] = {name: {"total": 0, "previous_total": 0 if known else None, "rows": [], "omitted": 0}
-                                    for name in units}
+        signals: dict[str, dict] = {}
+        for name, (source, unit, levels) in SIGNALS.items():
+            if level not in levels:
+                continue
+            reach = covered.get(source)
+            known = reach is not None and before >= reach["first_day"]
+            signals[name] = {"source": source, "unit": unit, "covered_until": reach and reach["last_day"].isoformat(),
+                             "previous_covered": known, "total": 0, "previous_total": 0 if known else None,
+                             "rows": [], "omitted": 0}
         for row in found:
             signal = signals[row["signal"]]
             signal["total"] += row["amount"]
-            if known:
+            if signal["previous_covered"]:
                 signal["previous_total"] += row["previous_amount"]
             signal["rows"].append(row)
         for signal in signals.values():
@@ -213,12 +231,10 @@ class Gold:
             signal["total"] = _plain(signal["total"])
             signal["previous_total"] = _plain(signal["previous_total"])
         return {
-            "metric": "learning.focus", "version": 1, "level": level, "grouping": "As is: today's tags and groups",
+            "metric": "learning.focus", "version": 2, "level": level, "grouping": "As is: today's tags and groups",
             "window": {"first_day": first.isoformat(), "last_day": end.isoformat()},
-            "previous_window": {"first_day": before.isoformat(), "last_day": (first - timedelta(days=1)).isoformat(),
-                                "covered": known},
-            "units": units,
-            "source": freshness[0] if freshness else None, "signals": signals,
+            "previous_window": {"first_day": before.isoformat(), "last_day": (first - timedelta(days=1)).isoformat()},
+            "sources": freshness, "signals": signals,
         }
 
     def query(self, metric: str, from_day: str | None = None, to_day: str | None = None, period: str = "month",
@@ -242,16 +258,31 @@ class Gold:
             def grouped(columns):
                 return sql.SQL(" GROUP BY {}").format(comma(columns)) if columns else sql.SQL("")
 
+            stock = set(definition["stock_measures"] or [])
+
+            def added(measure):
+                if measure not in stock:
+                    return sql.SQL("sum({0}) AS {0}").format(sql.Identifier(measure))
+                # How much there was at the end: that of the last covered day of the period.
+                return sql.SQL("sum({0}) FILTER (WHERE day = period_last_day) AS {0}").format(sql.Identifier(measure))
+
+            relation = sql.SQL("gold.{}").format(sql.Identifier(definition["relation_name"]))
+            if stock:
+                matching = sql.SQL(" AND ").join(sql.SQL("p.{0} = r.{0}").format(k) for k in keys) if keys \
+                    else sql.SQL("true")
+                relation = sql.SQL("(SELECT r.*, p.last_day AS period_last_day FROM {} r JOIN c p ON {}) s").format(
+                    relation, matching)
+
             calendar = sql.SQL("""SELECT {select}min(day) AS first_day, max(day) AS last_day,
                     count(*) FILTER (WHERE coverage = 'covered') AS days_covered,
                     count(*) FILTER (WHERE coverage = 'partial') AS days_partial
                 FROM gold.{relation} WHERE day BETWEEN %(first)s AND %(last)s{group} HAVING count(*) > 0""").format(
                 select=sql.SQL("").join(sql.SQL("{}, ").format(k) for k in keys),
                 relation=sql.Identifier(definition["coverage_relation"]), group=grouped(keys))
-            total = sql.SQL("""SELECT {select}{sums} FROM gold.{relation} WHERE {where}{group}""").format(
+            total = sql.SQL("""SELECT {select}{sums} FROM {relation} WHERE {where}{group}""").format(
                 select=sql.SQL("").join(sql.SQL("{}, ").format(c) for c in keys + dimensions),
-                sums=comma(sql.SQL("sum({0}) AS {0}").format(m) for m in measures),
-                relation=sql.Identifier(definition["relation_name"]), where=where, group=grouped(keys + dimensions))
+                sums=comma(added(m) for m in definition["measures"]),
+                relation=relation, where=where, group=grouped(keys + dimensions))
             # A period with covered days and nothing in it is zero; split by a dimension, only what occurred is listed.
             join = sql.SQL("JOIN" if groups else "LEFT JOIN")
             on = sql.SQL(" AND ").join(sql.SQL("v.{0} = c.{0}").format(k) for k in keys) if keys else sql.SQL("true")

@@ -41,7 +41,7 @@ Vault metrics split by note type, folder, lane and archived, plus subject or top
 | `vault.notes_created` | notes by type, without empty placeholders | stated `created` dates | 2 |
 | `vault.sources_consumed` | sources, by kind and topic | `consumed_on` | 2 |
 | `vault.knowledge_gaps` | empty Evergreen placeholders open, added, filled | first load | 2 |
-| `vault.ankification` | share of Evergreen notes ankified, those changed since, days from creation to the latest ankifying | shares over time from the first load | 2 |
+| `vault.ankification` | share of Evergreen notes ankified and those changed since (`vault.ankification`); days from creation to the latest ankifying (`vault.ankified`) | shares over time from the first load | 2 |
 | `vault.notes_written` | days on which a note changed | first load | 4 |
 | `vault.projects` | projects active, paused, started, done and abandoned, by lane; days from start to close; ticked boxes of the definition of done | stated dates; pauses from the first load | 4 |
 | `vault.project_updates` | dated log entries of a project and the days between them; other changes of its text separately | log headings; other changes from the first load | 4 |
@@ -52,6 +52,23 @@ Vault metrics split by note type, folder, lane and archived, plus subject or top
 | `vault.reviews` | weekly reviews, the days and daily notes each covers, days since and between them, whether "My review" is filled in | ranges where a review states them, else its date | 5 |
 
 Task counts say nothing about the size of the work and are context for the rhythm and the due dates.
+
+## Proposed, not yet accepted
+
+Asked for by the owner on 2026-12-04, for review. Cards created by subject, topic and deck, and the share of Evergreen
+notes ankified by subject, exist already.
+
+| Proposed metric | Measures | History from |
+|---|---|---|
+| `anki.cards_removed` | cards deleted, by the subject, topic and deck they last had | Episteme's first copy of the collection, 2026-12-03 |
+| `anki.cards_moved` | cards whose deck, subject or topic changed, from where to where; neither added nor removed | 2026-12-03 |
+| `anki.notes_edited` | notes whose field text changed; changes of tags alone apart | 2026-12-03 |
+| `anki.collection_size` | cards in each area on a date, and its change by added, removed, moved in and out | 2026-12-03; earlier only by creation dates |
+| `learning.knowledge_to_cards` | by subject and group in a window: Evergreen notes written, ankified, and cards created, with their shares and the difference between them | stated dates |
+| `vault.ankification_waiting` | written Evergreen notes not ankified, by subject: how many and how long | ages from `created`; counts from 2026-12-03 |
+
+Evergreen notes state no topics, so they compare with Anki by subject and group only. A particular note cannot be
+linked to its cards. A card deleted and created again counts as one removed and one added.
 
 ## Vault and Anki health
 
@@ -80,7 +97,7 @@ fronts, repeatedly failed cards, and how long new and suspended cards have waite
 | Step | Delivers | Accepted when |
 |---|---|---|
 | 1. Subjects and focus (done) | subject dimension; Anki splits, ratings, study days, cards created; focus from Anki signals | totals equal those before, and months the owner remembers look right |
-| 2. Knowledge flow | notes created redefined, sources, gaps, ankification; vault signals in focus | counts match hand checks in the vault |
+| 2. Knowledge flow (done) | notes created redefined, sources, gaps, ankification; vault signals in focus | counts match hand checks in the vault |
 | 3. Knowledge held | cards held, backlog | today's figures reconcile with Anki, differences explained |
 | 4. Projects and tasks | projects, project updates, tasks; splits of notes written | monthly counts match the vault |
 | 5. Daily notes and reviews | daily notes, weekly reviews | empty and written days match sampled notes |

@@ -208,7 +208,7 @@ def test_vault_metrics_use_the_stated_date_else_the_observed_one(database):
     vault[TASKS] = "- [ ] Write 🆔 aa1\n- [ ] Read 🆔 bb2\n- [x] Old 🆔 cc3\n- [x] Dated 🆔 dd4 ✅ 2026-10-20"
     take_vault(database, vault)  # 2 November
     assert vault_rows(database, "vault_tasks_completed_daily", "tasks_completed") == {("10-20",): 1}
-    assert vault_rows(database, "vault_notes_created_daily", "note_type_label", "notes_created") == {
+    assert vault_rows(database, "vault_notes_created_split_daily", "note_type_label", "notes_created") == {
         ("11-01", "Project"): 1}
     assert vault_rows(database, "vault_notes_written_daily", "note_days") == {}  # the first load is no activity
 
@@ -220,7 +220,9 @@ def test_vault_metrics_use_the_stated_date_else_the_observed_one(database):
              for row in rows(database, "SELECT * FROM gold.vault_tasks_completed_daily")}
     assert tasks == {("10-20", 1, 0), ("11-02", 1, 0), ("11-03", 0, 1)}
     notes = {(row["day"].isoformat()[5:], row["dated_by_vault"], row["dated_by_observation"])
-             for row in rows(database, "SELECT * FROM gold.vault_notes_created_daily")}
+             for row in rows(database, """SELECT day, sum(dated_by_vault) AS dated_by_vault,
+                 sum(dated_by_observation) AS dated_by_observation FROM gold.vault_notes_created_split_daily
+                 GROUP BY day""")}
     assert notes == {("11-01", 1, 0), ("11-02", 1, 0), ("11-03", 0, 1)}
     written = rows(database, "SELECT day, sum(note_days) AS n FROM gold.vault_notes_written_daily GROUP BY day")
     assert [(row["day"].day, row["n"]) for row in written] == [(3, 3)]  # two new notes and the changed task list
@@ -241,18 +243,87 @@ def test_vault_metrics_use_the_stated_date_else_the_observed_one(database):
     watched = [row["day"].day for row in rows(database, "SELECT day FROM gold.vault_observed_day ORDER BY day")]
     assert watched == [2, 3, 4, 5]
 
-    before = [rows(database, f"SELECT * FROM gold.{name} ORDER BY 1, 11, 12") for name in
-              ("vault_notes_created_daily", "vault_tasks_completed_daily", "vault_notes_written_daily")]
+    before = [rows(database, f"SELECT * FROM gold.{name} ORDER BY 1, 11, 12, 13, 14, 15") for name in
+              ("vault_notes_created_split_daily", "vault_tasks_completed_daily", "vault_notes_written_daily")]
     silver.rebuild(database.engine)
-    assert [rows(database, f"SELECT * FROM gold.{name} ORDER BY 1, 11, 12") for name in
-            ("vault_notes_created_daily", "vault_tasks_completed_daily", "vault_notes_written_daily")] == before
+    assert [rows(database, f"SELECT * FROM gold.{name} ORDER BY 1, 11, 12, 13, 14, 15") for name in
+            ("vault_notes_created_split_daily", "vault_tasks_completed_daily", "vault_notes_written_daily")] == before
+
+
+def knowledge_vault():
+    evergreen = "30_Resources/Evergreen"
+    return {
+        "_system/My PKM/Subjects.md": groups(("Data", "data_engineering")),
+        f"{evergreen}/Old.md": "---\ntype: evergreen\ncreated: 2026-10-01\nankified_date: 2026-10-11\ndomain: data_engineering\n---\nText.",
+        f"{evergreen}/Plain.md": "---\ntype: evergreen\ncreated: 2026-10-05\ndomain: electronics\n---\nText.",
+        f"{evergreen}/Gap.md": "",
+        f"{evergreen}/Doomed.md": "",
+        "30_Resources/Sources/Book.md": "---\ntype: source\nkind: book\ncreated: 2026-10-02\nconsumed_on: 2026-10-20\ntopics: [sql, python]\ndomain: data_engineering\n---\n",
+        "30_Resources/Sources/Later.md": "---\ntype: source\nkind: article\ncreated: 2026-10-03\n---\n",
+    }
+
+
+def measured(database, relation, measure, *columns):
+    listed = ", ".join(columns)
+    return {tuple(str(row[c]) for c in columns): float(row["n"]) for row in rows(
+        database, f"SELECT {listed}, sum({measure}) AS n FROM gold.{relation} GROUP BY {listed} HAVING sum({measure}) <> 0")}
+
+
+def test_knowledge_flow_of_the_vault(database):
+    vault = knowledge_vault()
+    take_vault(database, vault)  # 2 November
+    assert measured(database, "vault_notes_created_split_daily", "notes_created", "note_type_label", "subject_label") == {
+        ("Evergreen", "Data engineering"): 1, ("Evergreen", "Electronics"): 1, ("Source", "Unknown"): 2}  # no empty file
+    assert measured(database, "vault_sources_consumed_daily", "sources_consumed", "kind_label", "subject_label",
+                    "topic_label") == {("Book", "Unknown", "Sql"): 0.5, ("Book", "Unknown", "Python"): 0.5}
+    (ankified,) = rows(database, "SELECT * FROM gold.vault_ankified_daily")
+    assert (str(ankified["day"]), ankified["subject_group_label"], float(ankified["days_to_ankify"])) == (
+        "2026-10-11", "Data", 10)
+    assert measured(database, "vault_knowledge_gaps_daily", "open_gaps", "day") == {("2026-11-02",): 2}
+    assert measured(database, "vault_knowledge_gaps_daily", "gaps_added", "day") == {}  # there from the start
+
+    evergreen = "30_Resources/Evergreen"
+    vault[f"{evergreen}/Old.md"] += " Changed after the cards were made."
+    vault[f"{evergreen}/Gap.md"] = "---\ntype: evergreen\ncreated: 2026-11-03\ndomain: electronics\n---\nFilled."
+    vault[f"{evergreen}/New gap.md"] = ""
+    del vault[f"{evergreen}/Doomed.md"]
+    take_vault(database, vault, 24)  # 3 November
+    take_vault(database, vault, 72)  # 5 November: nothing changed, the state carries over 4 November
+    gaps = {str(row["day"]): tuple(float(row[c]) for c in ("o", "a", "f", "r")) for row in rows(database, """
+        SELECT day, sum(open_gaps) AS o, sum(gaps_added) AS a, sum(gaps_filled) AS f, sum(gaps_removed) AS r
+        FROM gold.vault_knowledge_gaps_daily GROUP BY day""")}
+    assert gaps == {"2026-11-02": (2, 0, 0, 0), "2026-11-03": (1, 1, 1, 1), "2026-11-04": (1, 0, 0, 0),
+                    "2026-11-05": (1, 0, 0, 0)}
+    held = {str(row["day"]): tuple(float(row[c]) for c in ("n", "a", "c")) for row in rows(database, """
+        SELECT day, sum(evergreen_notes) AS n, sum(ankified_notes) AS a, sum(changed_since_ankified) AS c
+        FROM gold.vault_ankification_daily GROUP BY day""")}
+    assert held == {"2026-11-02": (2, 1, 0), "2026-11-03": (3, 1, 1), "2026-11-04": (3, 1, 1),
+                    "2026-11-05": (3, 1, 1)}
+
+    focus = {(row["signal"], row["value_label"]): float(row["amount"]) for row in rows(
+        database, "SELECT * FROM gold.focus(DATE '2026-11-05', 60, 'subject')")}
+    assert focus == {("evergreen_created", "Data engineering"): 1, ("evergreen_created", "Electronics"): 2,
+                     ("evergreen_ankified", "Data engineering"): 1}
+    topics = {(row["signal"], row["value_label"]) for row in rows(
+        database, "SELECT * FROM gold.focus(DATE '2026-11-05', 60, 'topic')")}
+    assert topics == {("sources_consumed", "Sql"), ("sources_consumed", "Python")}
+
+    names = ("vault_knowledge_gaps_daily", "vault_ankification_daily", "vault_ankified_daily",
+             "vault_sources_consumed_daily")
+
+    def everything():
+        return [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names]
+
+    before = everything()
+    silver.rebuild(database.engine)
+    assert everything() == before
 
 
 def test_every_metric_can_be_queried_by_its_definition(database, collection):
     take(database, collection, FIRST)
     take_vault(database, VAULT)
     definitions = rows(database, "SELECT * FROM gold.metric JOIN gold.metric_query USING (metric_code, metric_version)")
-    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 10
+    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 14
     for metric in definitions:
         columns = {row["column_name"] for row in rows(
             database, """SELECT column_name FROM information_schema.columns
