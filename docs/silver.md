@@ -1,11 +1,11 @@
 # Silver layer
 
 The second layer of the [data architecture](data-architecture.md): validated data modelled for analysis, built from
-[bronze](bronze.md) only. PostgreSQL, schema `silver`, migration V21. The hourly Atlas `sync` loads it after bronze;
+[bronze](bronze.md) only. PostgreSQL, schema `silver`, migrations V21 and V22. The hourly Atlas `sync` loads it after bronze;
 if that fails, silver stays as it was and the job fails.
 
-So far it holds the foundation: the contracts, the static dimensions, the fact of the ingestions and the table of
-rejected values. Cards, reviews, notes and tasks come next.
+So far it holds the contracts, the static dimensions, the fact of the ingestions, the table of rejected values and
+[Anki](#anki). Vault notes and tasks come next.
 
 ## Static dimensions
 
@@ -34,6 +34,40 @@ and record counts. `records_seen` is empty if the input was not compared, becaus
 Releasing a quarantined ingestion soft-deletes its row and adds a new one.
 
 `reject` is for values silver cannot take as they are, with a reason. Nothing writes to it yet.
+
+## Anki
+
+| Table | One row per | Notes |
+|---|---|---|
+| `dim_deck` | version of a deck | full path as label, parent, root, depth, options preset, daily limits, desired retention |
+| `dim_anki_note_type` | version of a note type | field and template names, whether cloze |
+| `dim_anki_note` | version of an Anki note | text of the fields, cleaned sort field (`title`), note type, tags, flags |
+| `dim_anki_tag` | version of a tag | tags are matched ignoring case |
+| `dim_card` | version of a card | note, note type, home deck, template; scheduling is not here |
+| `bridge_anki_note_tag` | tag of a note version | |
+| `fact_review` | entry of the review log | Anki day, Warsaw hour, card, note, deck and note type, rating, kind, duration, intervals, ease |
+| `fact_card_change` | observed change of a card | state, availability, due, interval, ease, repetitions, lapses, FSRS state |
+| `load_step` | bronze ingestion silver has applied | |
+
+- **Order.** Accepted Anki ingestions are applied one by one, each in a transaction. A failure keeps those before it,
+  and the next run continues.
+- **Labels.** A note is labelled by its sort field, without formatting, cut to 80 characters. A card adds the template
+  or cloze number when its note type has several. Labels that collide get the time the note or card was added.
+- **As was.** `*_sk` on a review is the version valid when it happened. A review older than the first version, and
+  older than the input before the one that brought it, gets Unknown: nobody saw the card then. All reviews of the
+  first load are therefore "as is" only. The deck of such a review is Unknown too; group "by today's deck" through
+  `card_current.deck_key`.
+- **Deleted cards.** A card that has reviews but was gone before bronze saw it gets a deleted member marked
+  `is_inferred`.
+- **Baseline.** The card changes of the first load describe what was already there. Leave Baseline out of activity.
+- **Anki day.** The day of a review begins at the collection's rollover hour in Europe/Warsaw. Reviews already loaded
+  keep their day if the setting changes.
+- **Early inputs** of bronze, from before it kept card text, give notes and cards without text; the first input with
+  text adds a new version of each.
+- Card templates and styling stay in bronze.
+
+On a copy of a real collection (14,771 notes, 232,000 reviews) a first build took 73 s on a PostgreSQL limited to
+256 MiB, with no process killed, and added about 90 MB; 5,356 cards were inferred. A small later input took 2 s.
 
 ## Contracts
 
