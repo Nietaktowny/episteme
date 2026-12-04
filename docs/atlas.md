@@ -24,6 +24,8 @@ Version 0.14.0, also that day, adds the knowledge held: young and mature cards, 
 
 Version 0.15.0, also that day, adds projects and tasks (see [Rollout of 0.15.0](#rollout-of-0150)).
 
+Version 0.16.0, on 2026-12-05, adds daily notes and weekly reviews (see [Rollout of 0.16.0](#rollout-of-0160)).
+
 ## What the jobs do
 
 | Job | When | What |
@@ -361,3 +363,23 @@ Checked read-only as `powerbi`:
   was open past its due date.
 - Anki answers and mature cards (8,916) were as before the rebuild.
 
+## Rollout of 0.16.0
+
+All times Warsaw, 2026-12-05. Built from commit `1439e7e` as `episteme` `sha256:5c3d1507...` and `episteme-mcp`
+`sha256:18f9b755...`; promoted by atlas-apps commit `a414d56`. Before the release, the full suite had 2459 passed, 19
+skipped and one failed: a health-rule test on SQL Server that fails just after local midnight, while the server is
+still on the previous day in UTC, and passes in UTC. The upgrade was rehearsed with the built images, and data loaded
+by 0.15.0 was upgraded and rebuilt on copies.
+
+At 00:41 the migration job applied V33. A one-off job, `episteme-rebuild-silver-0160`, made from the `sync` job with
+its command replaced, applied 41 ingestions of the vault and 41 of Anki in 38.3 s. A sync started by hand at 00:43
+succeeded with no changes. Both Argo CD applications were Synced and Healthy, an unsigned request to the MCP endpoint
+got 401, and PostgreSQL recorded no out-of-memory kill.
+
+Checked read-only as `powerbi`:
+
+- 30 metrics. 246 days have a daily note, 253 notes in all, and 214 of those days have own text. Four notes read in
+  the vault matched: the empty 29 November and 4 December, and 24 and 39 words on 27 and 24 November.
+- 12 weekly reviews, 7 with a range, without gaps or overlaps between ranges; the 5 with "My review" have it filled
+  in. The latest was 13 days before.
+- 347 log entries, 313 tasks created, 305 completed, 14 projects done and 8,916 mature cards, as before the rebuild.
