@@ -121,12 +121,17 @@ def test_the_sync_job_loads_silver_and_survives_its_failure(atlas_job, monkeypat
     assert atlas_job("sync") == 0
     with atlas_job.database() as database:
         assert len(facts(database)) == 2
+        assert database.engine.fetch_one("SELECT count(*) AS n FROM silver.load_step")["n"] == 0  # Anki is off
+    monkeypatch.setenv("ATLAS_SILVER_ANKI", "on")
+    assert atlas_job("sync") == 0
+    with atlas_job.database() as database:
+        assert database.engine.fetch_one("SELECT count(*) AS n FROM silver.load_step")["n"] == 2
 
-    def broken(engine):
+    def broken(engine, anki):
         raise RuntimeError("no silver")
 
     monkeypatch.setattr(silver, "load", broken)
     assert atlas_job("sync") == 1
     with atlas_job.database() as database:
-        assert len(facts(database)) == 2
-        assert database.engine.fetch_one("SELECT count(*) AS n FROM bronze.ingestion")["n"] == 4
+        assert len(facts(database)) == 4
+        assert database.engine.fetch_one("SELECT count(*) AS n FROM bronze.ingestion")["n"] == 6

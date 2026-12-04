@@ -37,6 +37,9 @@ Releasing a quarantined ingestion soft-deletes its row and adds a new one.
 
 ## Anki
 
+**Switched off in the Atlas job since 0.8.1.** The first build on Atlas ran its database out of memory (see
+[Atlas](atlas.md)). The job applies Anki ingestions only with `ATLAS_SILVER_ANKI=on`.
+
 | Table | One row per | Notes |
 |---|---|---|
 | `dim_deck` | version of a deck | full path as label, parent, root, depth, options preset, daily limits, desired retention |
@@ -67,7 +70,8 @@ Releasing a quarantined ingestion soft-deletes its row and adds a new one.
 - Card templates and styling stay in bronze.
 
 On a copy of a real collection (14,771 notes, 232,000 reviews) a first build took 73 s on a PostgreSQL limited to
-256 MiB, with no process killed, and added about 90 MB; 5,356 cards were inferred. A small later input took 2 s.
+256 MiB, with no process killed, and added about 90 MB; 5,356 cards were inferred. A small later input took 2 s. This
+test did not predict Atlas.
 
 ## Contracts
 
