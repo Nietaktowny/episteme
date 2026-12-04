@@ -333,9 +333,12 @@ def _silver(engine, anki: bool) -> bool:
 
     try:
         loaded = silver.load(engine, anki=anki)
+        granted = engine.fetch_one("SELECT gold.grant_readers() AS granted")["granted"]
     except Exception:
         logger.exception("Silver was not loaded.")
         return False
+    if granted:
+        logger.info("Gold: granted to %s.", ", ".join(granted))
     logger.info("Silver: %d ingestion(s) added, %d replaced, %d of the vault and %d of Anki applied.", loaded.added,
                 loaded.replaced, loaded.vault, loaded.anki)
     return True
