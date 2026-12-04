@@ -7,7 +7,8 @@ Version 0.3.0, deployed the same day, hands the schema to Atlas's Flyway; see [M
 Version 0.4.0, deployed on 2026-12-03, adds [daily Anki answers](anki-daily-answers.md).
 Version 0.5.0, deployed the same day, adds the [bronze layer](bronze.md).
 Version 0.6.0, deployed on 2026-12-04, adds Anki card text to bronze.
-Version 0.7.0, deployed the same day, begins the [silver layer](silver.md).
+Version 0.7.0, deployed the same day, begins the [silver layer](silver.md). Version 0.8.1, also that day, replaced the
+failed 0.8.0 and keeps silver for Anki switched off.
 
 ## What the jobs do
 
@@ -171,6 +172,23 @@ the day before. A scheduled run on 0.6.0, a later card edit and the next backup 
 Warsaw time added 32 ingestions to silver; the next added the two of that run. All 34 live facts matched bronze in
 status, time and counts, with none rejected. The database was 257 MB, of which silver 4 MB, and was not restarted.
 The laptop user can read silver. A scheduled run on 0.7.0 was not checked.
+
+**Failed silver build (0.8.0) and 0.8.1.** All times Warsaw, 2026-12-04.
+
+| Time | Event |
+|---|---|
+| 09:54 | 0.8.0 deployed (atlas-apps `5040958`); Flyway applied V22. A `sync` was started by hand. |
+| 09:55 | Building silver for Anki, the database was OOM-killed at its 256 MiB limit. |
+| 10:07 | The scheduled `sync` loaded bronze, then stayed in one review-load statement until its 15-minute limit. |
+| 10:23 | The database was OOM-killed again, just after that job ended. |
+| 10:47 | The sync was paused through Git (atlas-apps `bea04f1`). |
+| 11:03 | 0.8.1 deployed with silver for Anki off, and the sync resumed (atlas-apps `54c1658`, image digest `sha256:c9d76f7b...`). |
+| 11:07 | The scheduled `sync` succeeded: bronze loaded, 2 ingestion facts added. The app was Synced and Healthy. |
+
+Silver for Anki rolled back completely and holds no Anki rows. The database grew from 257 MB to 313 MB, presumably
+dead rows of the rolled-back loads. WAL archiving showed no failure after the last restart (checked at 10:39).
+Rolling back to 0.7.0 was not possible: it refuses a database with migration V22. The load test before the release
+gave the whole 256 MiB to a local PostgreSQL and passed; on Atlas other processes share that limit.
 
 ## Not yet verified
 
