@@ -1,13 +1,16 @@
 """The silver layer: validated data modelled for analysis, built from bronze only.
 
 PostgreSQL only. See ``docs/silver.md``. The migrations fill the static dimensions; loading adds the fact of the
-bronze ingestions and applies the Anki ingestions (:mod:`episteme.silver_anki`).
+bronze ingestions and applies the Anki ingestions (:mod:`episteme.silver_anki`) and those of the vault
+(:mod:`episteme.silver_vault`).
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from episteme.database._postgres import PostgresEngine
-from episteme.silver_anki import load_ingestion, pending
+from episteme.silver_anki import load_ingestion as load_anki, pending as pending_anki
+from episteme.silver_vault import load_ingestion as load_vault, pending as pending_vault
 
 
 @dataclass(frozen=True)
@@ -15,6 +18,7 @@ class Loaded:
     added: int
     replaced: int
     anki: int = 0
+    vault: int = 0
 
 
 # Every bronze ingestion as the fact states it.
@@ -64,21 +68,28 @@ _LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('silver', 0))"
 def load(engine: PostgresEngine, anki: bool = True) -> Loaded:
     """Bring silver up to date with bronze. Loading again changes nothing.
 
-    With ``anki`` off only the ingestion facts are loaded.
+    With ``anki`` off the Anki ingestions are left alone.
 
-    The ingestion facts are one transaction, and so is each Anki ingestion: a failure keeps those before it.
+    The ingestion facts are one transaction, and so is each ingestion of a source: a failure keeps those before it.
+    The vault goes first: it is small, and does not wait for Anki.
     """
     with engine.transaction():
         engine.execute(_LOCK)
         replaced = engine.fetch_one(_RETIRE)["n"]
         added = engine.fetch_one(_ADD)["n"]
+    vault = _apply(engine, pending_vault, load_vault)
+    return Loaded(added, replaced, _apply(engine, pending_anki, load_anki) if anki else 0, vault)
+
+
+def _apply(engine: PostgresEngine, pending: Callable[[PostgresEngine], list[int]],
+           load_ingestion: Callable[[PostgresEngine, int], None]) -> int:
+    """Take in the waiting ingestions of one source, each in a transaction. Returns how many."""
     applied = 0
-    while anki:
+    while True:
         with engine.transaction():
             engine.execute(_LOCK)
             waiting = pending(engine)
             if not waiting:
-                return Loaded(added, replaced, applied)
+                return applied
             load_ingestion(engine, waiting[0])
         applied += 1
-    return Loaded(added, replaced, applied)

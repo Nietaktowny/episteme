@@ -162,7 +162,7 @@ First model:
   have identical content. Otherwise they are two notes.
 - **Area and lane** are one concept. A mismatch is an inconsistency of the vault that Episteme must catch and flag:
   silver keeps what each note says, offers one cleaned dimension, and records typos, spelling variants and
-  conflicting keys as data quality findings. Details are still to be designed.
+  conflicting keys as data quality findings. See [findings](silver.md#findings).
 - **Cards that no longer exist** but have reviews get an inferred, deleted card. The review's "as is" key points to
   it; its "as was" key is Unknown.
 - **Database memory** stays at 256 MiB for now. Silver builds in batches that fit it.
@@ -228,7 +228,7 @@ not allow state to be reproduced.
 
 1. **Bronze.** Implemented, see [bronze layer](bronze.md).
 2. **Silver.** The static dimensions and the dimension and fact contracts first (written, see [silver layer](silver.md)); then reviews, cards and decks,
-   then notes and tasks. Add the rebuild command.
+   then notes and tasks (written). Add the rebuild command.
 3. **Gold.** Move daily Anki answers here, check it against the current values, then add further metrics.
 4. **Consumers.** The restricted database user in Atlas, then the EpistemeMCP, then Power BI.
 5. **Retire** the old tables once nothing reads them: the command line, TUI, health checks and reports use them now.
