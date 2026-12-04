@@ -7,6 +7,7 @@ Version 0.3.0, deployed the same day, hands the schema to Atlas's Flyway; see [M
 Version 0.4.0, deployed on 2026-12-03, adds [daily Anki answers](anki-daily-answers.md).
 Version 0.5.0, deployed the same day, adds the [bronze layer](bronze.md).
 Version 0.6.0, deployed on 2026-12-04, adds Anki card text to bronze.
+Version 0.7.0, deployed the same day, begins the [silver layer](silver.md).
 
 ## What the jobs do
 
@@ -164,6 +165,12 @@ type records and 14,750 texts; the next one added none. Bronze texts grew from 2
 compared the fields of all 14,751 notes in the collection with bronze: all identical. The database container was not
 restarted. Its cgroup had reached the 256 MiB limit and reclaimed page cache, with no OOM kill since the restart of
 the day before. A scheduled run on 0.6.0, a later card edit and the next backup were not checked.
+
+**Silver foundation (0.7.0).** The scheduled 09:07 `sync` on 0.6.0 had succeeded before. 0.7.0 was deployed on
+2026-12-04 (atlas-apps `5606cb1`, image digest `sha256:b8f20e7e...`) and Flyway applied V21. A `sync` run by hand at 09:14
+Warsaw time added 32 ingestions to silver; the next added the two of that run. All 34 live facts matched bronze in
+status, time and counts, with none rejected. The database was 257 MB, of which silver 4 MB, and was not restarted.
+The laptop user can read silver. A scheduled run on 0.7.0 was not checked.
 
 ## Not yet verified
 
