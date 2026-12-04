@@ -12,6 +12,7 @@ failed 0.8.0 and kept silver for Anki switched off.
 Version 0.8.2, also that day, switched it on with a 512 MiB database.
 Version 0.9.0, also that day, adds silver for the vault.
 Version 0.10.0, also that day, adds the silver rebuild and the first of the [gold layer](gold.md).
+Version 0.11.0, also that day, adds more metrics and the [EpistemeMCP](mcp.md).
 
 ## What the jobs do
 
@@ -246,7 +247,24 @@ of that day and the archived changes into a temporary instance, healthy about 3 
 tables had the same row counts and checksums as the live database. The whole run took from 15:21 to 15:32 Warsaw time
 and did not kill or restart the live database.
 
+**More metrics and the EpistemeMCP (0.11.0).** All times Warsaw, 2026-12-04.
+
+| Time | Event |
+|---|---|
+| 16:09 | 0.11.0 built from one commit as two images (`episteme` `sha256:fb0aac04...`, `episteme-mcp` `sha256:9b7d637e...`). Before publishing, the Flyway version Atlas runs applied V26 and V27 to a local V25 database. |
+| 16:10 | The `episteme` app granted `episteme-mcp` restricted access and the public app was added (atlas-apps `ff3264c`). Atlas created the user `app_episteme_mcp_main`; the app was not ready, being refused gold. |
+| 16:15 | 0.11.0 deployed (atlas-apps `f5a8de0`); Flyway applied V26 and V27, and the MCP became ready. |
+| 16:17 | Unsigned requests to the public address, and one with a made-up token, were answered 401 with the OAuth metadata address. |
+| 16:17 | On the database, the reader held no memberships, could read all 15 relations of gold, had no usage of silver, bronze or the older schema, and could write nowhere. |
+| 16:18 | A manual `sync` on 0.11.0 added one ingestion of each source in 3.0 s; gold and version 1 still agreed, 224,609 answers. |
+
+The live MCP, asked through a loopback port forward, answered each of the 8 metrics over its whole range in 0.9 to
+1.7 s. The database's cgroup memory stayed at 491 to 492 MiB with 35 MiB anonymous and no out-of-memory kill; the MCP
+used 58 MiB of its 192. Over its whole range, recall of due reviews was 89 % and of mature ones 90 %. The metrics held
+544 notes and 23 completed tasks with a stated date; 364 notes without one had been there from the first observation.
+
 ## Not yet verified
 
 Alert delivery (no sinks are configured), the CLI's write commands
-and the TUI against the Atlas database, and restoring to a chosen moment in the past.
+and the TUI against the Atlas database, restoring to a chosen moment in the past, and an OAuth client connected to the
+EpistemeMCP.

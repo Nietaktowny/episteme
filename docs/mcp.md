@@ -28,7 +28,8 @@ The server runs as its own Atlas app, `episteme-mcp`, from `gateway/` and `Docke
 holds only the connection string of [its database user](gold.md#access), which may read gold and nothing else, and
 opens every connection read-only. It does not open the Episteme facade.
 
-It signs nobody in. A public address must be declared with `auth: oauth`, which puts Atlas's sign-in in front of it.
+It signs nobody in. It is public at `https://episteme-mcp.atlas.wmytych.dev/mcp` (the owner's decision of 2026-12-04)
+with `auth: oauth`, which puts Atlas's sign-in in front of every path.
 
 | Variable | Meaning |
 |---|---|
@@ -40,9 +41,15 @@ It signs nobody in. A public address must be declared with `auth: oauth`, which 
 
 ## Atlas
 
-The draft declaration is `deploy/mcp-atlas-app.yaml`. The `episteme` app grants it `restricted` access to the database
+The declaration is in `deploy/mcp-atlas-app.yaml`, apart from the sealed password. The `episteme` app grants it `restricted` access to the database
 `main`, which makes both files change together: grant it on the Database tab of the `episteme` app, or in Git with one
 password sealed for both namespaces.
+
+To connect a client such as Claude or ChatGPT, add a connector with the address
+`https://episteme-mcp.atlas.wmytych.dev/mcp` and choose OAuth. Approve it on Atlas's consent page, which needs a
+console sign-in of at most 15 minutes ago. The connection is listed with the app's API tokens and revoked there.
+
+Deployed on 2026-12-04 with 0.11.0, see [Atlas](atlas.md). No OAuth client had connected yet.
 
 ## Release
 

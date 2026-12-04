@@ -1,4 +1,4 @@
-# Draft of the Atlas file of the EpistemeMCP; the deployed one is in atlas-apps. See docs/mcp.md.
+# The Atlas file of the EpistemeMCP, without its sealed password; the deployed one is in atlas-apps. See docs/mcp.md.
 apiVersion: atlas.wmytych.dev/v1alpha1
 kind: App
 metadata:
@@ -7,11 +7,12 @@ spec:
   template: container
   source:
     repository: github.com/Nietaktowny/episteme
-  image: ghcr.io/nietaktowny/episteme-mcp:0.11.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  image: ghcr.io/nietaktowny/episteme-mcp:0.11.0@sha256:9b7d637e3e9af2b3a30ff3e3cbf247b6e9d7887c4aa121409bc1f1dd727e8940
   ports:
   - name: mcp
     port: 8000
-    expose: internal  # public needs auth: oauth, and is the owner's decision
+    expose: public  # the owner's decision of 2026-12-04
+    auth: oauth
   health:
     port: mcp
     path: /health
@@ -19,6 +20,8 @@ spec:
     startup: {port: mcp, path: /health, periodSeconds: 5, failureThreshold: 60}
     readiness: {port: mcp, path: /ready, periodSeconds: 30, timeoutSeconds: 10}
     liveness: {port: mcp, path: /health}
+  env:
+    EPISTEME_MCP_ALLOWED_HOSTS: episteme-mcp.atlas.wmytych.dev
   resources:
     cpu: 50m
     memory: 192Mi

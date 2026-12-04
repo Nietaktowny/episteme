@@ -1,6 +1,7 @@
 # Non-secret draft. Atlas adds the PostgreSQL database (with its sealed password), the bucket key,
 # the grants and the sealed HEARTBEAT_URL through the console. Set postgres.memory: 512Mi in Git; the
-# silver build ran the default 256 MiB database out of memory.
+# silver build ran the default 256 MiB database out of memory. Also grant episteme-mcp restricted access to `main`
+# (see docs/mcp.md).
 apiVersion: atlas.wmytych.dev/v1alpha1
 kind: App
 metadata:
@@ -9,7 +10,7 @@ spec:
   template: container
   source:
     repository: github.com/Nietaktowny/episteme
-  image: ghcr.io/nietaktowny/episteme:0.10.0@sha256:3fa4a952814b37a87147b320d1c13a83b96c869a0af2e9f049941c328a02c44e
+  image: ghcr.io/nietaktowny/episteme:0.11.0@sha256:fb0aac04a79208f46c7f6ca2906f818128580f85c3ab4df3719948d85dc8d0a9
   deploymentProfile: jobs
   replicas: 0
   jobs:
