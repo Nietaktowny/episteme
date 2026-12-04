@@ -195,10 +195,12 @@ laptop. It reads gold.
 - The user may select from `gold` only: no bronze or silver, no writes, with a statement timeout and bounded results.
   Gold views run with their owner's rights, so they need no grant on the layers below.
 - The MCP connects directly. It does not open the Episteme facade, which writes its catalogs on startup.
-- **Atlas cannot provide this user yet.** Its database users and grants, `read` included, are members of
-  `pg_read_all_data` and see every schema. Atlas needs a user without that membership; an Episteme migration then
-  grants it `USAGE` on `gold` and `SELECT` on its views, also for views added later. The MCP does not go live on a
-  user that can read the whole database.
+- Atlas provides it as `restricted` database access (console 0.30.0): a user without memberships. Episteme grants it
+  gold, see [gold layer](gold.md#access).
+
+## Time basis of vault metrics (decided)
+
+Decided on 2026-12-04: a vault metric uses the date the vault states, else the time Episteme observed the event.
 
 ## Operating guides (proposed)
 
@@ -217,7 +219,6 @@ laptop. It reads gold.
 | Question | Options and recommendation |
 |---|---|
 | How long is bronze kept? | Proposed: without limit, watching the size. |
-| Which time basis do vault metrics use? | Proposed: observation time, with frontmatter dates where a note states them. |
 
 ## What exists today
 
@@ -233,7 +234,7 @@ not allow state to be reproduced.
 2. **Silver.** The static dimensions and the dimension and fact contracts first (written, see [silver layer](silver.md)); then reviews, cards and decks,
    then notes and tasks (written). The rebuild command (written).
 3. **Gold.** Move daily Anki answers here, check it against the current values (written, see [gold layer](gold.md);
-   not yet read by the command line), then add further metrics.
+   not yet read by the command line), then add further metrics (the first set written).
 4. **Consumers.** The restricted database user in Atlas, then the EpistemeMCP, then Power BI.
 5. **Retire** the old tables once nothing reads them: the command line, TUI, health checks and reports use them now.
 
