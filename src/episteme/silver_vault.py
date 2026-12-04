@@ -56,6 +56,9 @@ _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]+:")
 _FILE = re.compile(r"\.(png|jpe?g|gif|svg|webp|bmp|pdf|mp3|m4a|wav|ogg|mp4|webm|canvas|base|csv|xlsx?|docx?|pptx?"
                    r"|zip|py|sql|json|ya?ml|txt|html?|drawio)$", re.I)
 _ONE_LINK = re.compile(r"\[\[([^\[\]]+?)\]\]")
+_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
+_CHECKBOX = re.compile(r"^[\s>]*[-*+]\s+\[(.)\](?:\s|$)")
+_ENTRY_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})\b")
 
 
 def code(value: str, lane: bool = False) -> str | None:
@@ -162,6 +165,37 @@ class LinkIndex:
         return -2 if _FILE.search(target) else -1
 
 
+def project_sections(body: str) -> tuple[list[date], int, int]:
+    r"""The days of the dated headings under ``## Log``, and the checkboxes under ``## Definition of Done``: how many,
+    and how many of them are ticked. Code blocks are not searched.
+
+    Examples:
+        >>> text = "## Definition of Done\n- [x] a\n- [ ] b\n## Log\n### 2026-01-02\n- [ ] c\n#### More\n### 2026-01-02 pm"
+        >>> project_sections(text)
+        ([datetime.date(2026, 1, 2)], 2, 1)
+        >>> project_sections("### 2026-01-02\n```\n## Log\n### 2026-01-03\n```")
+        ([], 0, 0)
+    """
+    section, entries, boxes, ticked = "", set(), 0, 0
+    for line in ObsidianTasksManager.iter_task_lines(body):
+        heading = _HEADING.match(line)
+        if heading:
+            level, title = len(heading[1]), heading[2]
+            if level <= 2:
+                section = title.lower() if level == 2 else ""
+            elif section == "log":
+                found = _ENTRY_DATE.match(title)
+                day = _date(found[1]) if found else None
+                if day:
+                    entries.add(day)
+            continue
+        box = _CHECKBOX.match(line) if section == "definition of done" else None
+        if box:
+            boxes += 1
+            ticked += box[1] in "xX"
+    return sorted(entries), boxes, ticked
+
+
 @dataclass
 class Note:
     """What one record of a note says. ``lane``, ``domain`` and ``topics`` are cleaned codes."""
@@ -229,6 +263,7 @@ def read_note(path: str, payload: Mapping[str, Any], body: str, aliases: Mapping
         "authors": [], "organization": None, "url": None, "publication_year": None, "template_version": None,
         **{column: None for column in DATE_PROPERTIES.values()},
         "has_readable_properties": readable, "link_targets": links(body, properties),
+        "log_days": [], "dod_boxes": None, "dod_ticked": None,
     })
     if not readable:
         note.finding("", "unreadable_properties", payload.get("frontmatter_error") or "")
@@ -237,6 +272,8 @@ def read_note(path: str, payload: Mapping[str, Any], body: str, aliases: Mapping
     if template:  # a template holds placeholders, not values
         return note
     columns = note.columns
+    if note_type == "project":
+        columns["log_days"], columns["dod_boxes"], columns["dod_ticked"] = project_sections(body)
     for name_, column in (("status", "status"), ("kind", "kind")):
         value = properties.get(name_)
         if _empty(value):
@@ -336,7 +373,7 @@ NOTE_COLUMNS = [
     "is_template", "declared_type", "note_type", "note_type_label", "status", "status_label", "kind", "kind_label",
     "lane_key", "lane_text", "area_text", "domain_key", "domain_text", "topic_keys", "link_targets", "authors",
     "organization", "url", "publication_year", "template_version", *DATE_PROPERTIES.values(),
-    "has_readable_properties",
+    "has_readable_properties", "log_days", "dod_boxes", "dod_ticked",
 ]
 TASK_COLUMNS = ["task_id", "task_label", "task_description", "task_sort", "task_text", "note_key", "priority",
                 "priority_label", "priority_sort", "recurrence", "depends_on", "created_on"]

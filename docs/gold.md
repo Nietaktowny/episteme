@@ -4,7 +4,7 @@ Gold holds the metrics, and is what consumers read. It is PostgreSQL only, in th
 over [silver](silver.md), so a changed rule needs a migration and no reload. See the
 [data architecture](data-architecture.md#gold-decided). Begun with migration V25; V26 added the metrics beyond the
 daily answers, V27 the [reader](#access), V28 subjects and the splits,
-V29 the knowledge flow of the vault, V30 the growth of Anki areas and V31 the knowledge held. What is still to come is in
+V29 the knowledge flow of the vault, V30 the growth of Anki areas, V31 the knowledge held and V32 projects and tasks. What is still to come is in
 [Learning and productivity metrics](metrics.md).
 
 | View | One row per | Holds |
@@ -47,8 +47,14 @@ measures can be added over days and over its dimensions. A ratio is divided only
 | `vault.ankified.daily` 1 | `vault_ankified_daily` | `notes_ankified`, `days_to_ankify`, `with_creation_date`; ratio `mean_days_to_ankify` | Vault splits |
 | `vault.knowledge_gaps.daily` 1 | `vault_knowledge_gaps_daily` | `open_gaps` (stock), `gaps_added`, `gaps_filled`, `gaps_removed` | `folder_label`, `lane_label`, as is |
 | `vault.ankification.daily` 1 | `vault_ankification_daily` | `evergreen_notes`, `ankified_notes`, `changed_since_ankified` (all stocks); ratios `ankified_share`, `changed_share` | Vault splits |
-| `vault.tasks_completed.daily` 1 | `vault_tasks_completed_daily` | `tasks_completed`, `dated_by_vault`, `dated_by_observation` | `lane_label`, as is |
-| `vault.notes_written.daily` 1 | `vault_notes_written_daily` | `note_days` | `note_type_label`, `lane_label`, as was |
+| `vault.projects.daily` 1 | `vault_projects_daily` | `projects`, `dod_boxes`, `dod_ticked` (stocks); ratio `dod_ticked_share` | `status_label`, `lane_label`, `archive_label` |
+| `vault.project_events.daily` 1 | `vault_project_events_daily` | `projects_started`, `projects_done`, `projects_abandoned`, `projects_paused`, `projects_resumed`, `days_to_close`, `closed_with_start_date`; ratio `mean_days_to_close` | `lane_label`, as is |
+| `vault.project_updates.daily` 1 | `vault_project_updates_daily` | `log_entries`, `days_since_previous`, `with_previous`, `changed_without_entry`; ratio `mean_days_between_entries` | `project_label`, `lane_label`, `archive_label`, as is |
+| `vault.tasks_created.daily` 1 | `vault_tasks_created_daily` | `tasks_created`, `dated_by_vault`, `dated_by_observation` | `lane_label`, `priority_label`, as is |
+| `vault.task_days.daily` 1 | `vault_task_days_daily` | `new_task_days`, `days`, `days_since_previous`, `with_previous`; ratios `share_of_days`, `mean_days_between` | none |
+| `vault.tasks_completed.daily` 2 | `vault_tasks_done_daily` | `tasks_completed`, `dated_by_vault`, `dated_by_observation`, `completed_with_due_date`, `completed_on_time`, `completed_late`, `days_late`; ratios `on_time_share`, `mean_days_late` | `lane_label`, `priority_label`, as is |
+| `vault.tasks_overdue.daily` 1 | `vault_tasks_overdue_daily` | `overdue_tasks`, `overdue_days` (stocks), `due_dates_moved`, `days_moved`; ratio `mean_days_overdue` | `lane_label`, `priority_label`, as is |
+| `vault.notes_written.daily` 2 | `vault_notes_written_split_daily` | `note_days` | `note_type_label` as was; Vault splits |
 
 The exact filters and coverage rules are in `gold.metric`.
 
@@ -97,11 +103,18 @@ The exact filters and coverage rules are in `gold.metric`.
   `vault.notes_written.daily` is observation only and starts at the first observation.
 - **Notes created** counts notes still in the vault, so a note renamed beyond recognition is not counted twice.
   **Tasks completed** counts a task also after it left the vault, since its id identifies it.
+- **Projects** are the notes that declare `type: project`; a note typed only by its folder, such as a task list in
+  `10_Projects`, is not one. Statuses over time and pauses are known from the first observation; starts and closings also
+  from `created` and `closed_date`. A project closes when it has the status done or abandoned: on its `closed_date`,
+  else when it was seen to go there from active or paused. Setting an old status such as `closed` to done is not a
+  closing.
+- **Log entries** are the days of headings under `## Log` that begin with a date, as the project states now.
+- **Overdue** before the first observation is rebuilt from due and done dates, with the due date first seen.
 
 ```sql
 SELECT month_label, sum(reviews_recalled)::numeric / nullif(sum(reviews), 0) AS recall
 FROM gold.anki_recall_split_daily GROUP BY month_sort, month_label ORDER BY month_sort;
-SELECT lane_label, sum(tasks_completed) AS tasks FROM gold.vault_tasks_completed_daily
+SELECT lane_label, sum(tasks_completed) AS tasks FROM gold.vault_tasks_done_daily
 WHERE day >= DATE '2026-11-01' GROUP BY lane_label ORDER BY tasks DESC;
 ```
 
@@ -124,6 +137,12 @@ Measured on 2026-12-04, with V31, on a copy of the local collection in a Postgre
 mature and 288 young cards and 445 due cards equalled counts made directly on the collection file, and so did 399
 overdue cards with 14,189 days overdue, once the nine learning cards left from earlier days were counted too. Reading
 all of the cards held took 2.5 s, the backlog 0.3 s, and no process was killed.
+
+Measured on 2026-12-04, with V32, on a copy of the local vault in a PostgreSQL limited to 512 MiB: monthly counts of
+59 projects started, 13 done, 1 abandoned and 347 log entries equalled a separate count of the files. Tasks created
+(310), completed (302), completed late and their days late differed from it only by three task lines that this older
+copy still held with an empty id. The 1,053 overdue task-days equalled those computed from the completed tasks. Each
+metric took under 0.2 s and no process was killed.
 
 ## Focus
 

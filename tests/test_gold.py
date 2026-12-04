@@ -207,24 +207,24 @@ def test_vault_metrics_use_the_stated_date_else_the_observed_one(database):
     vault = dict(VAULT)
     vault[TASKS] = "- [ ] Write 🆔 aa1\n- [ ] Read 🆔 bb2\n- [x] Old 🆔 cc3\n- [x] Dated 🆔 dd4 ✅ 2026-10-20"
     take_vault(database, vault)  # 2 November
-    assert vault_rows(database, "vault_tasks_completed_daily", "tasks_completed") == {("10-20",): 1}
+    assert vault_rows(database, "vault_tasks_done_daily", "tasks_completed") == {("10-20",): 1}
     assert vault_rows(database, "vault_notes_created_split_daily", "note_type_label", "notes_created") == {
         ("11-01", "Project"): 1}
-    assert vault_rows(database, "vault_notes_written_daily", "note_days") == {}  # the first load is no activity
+    assert vault_rows(database, "vault_notes_written_split_daily", "note_days") == {}  # the first load is no activity
 
     vault[TASKS] = "- [x] Write 🆔 aa1\n- [x] Read 🆔 bb2 ✅ 2026-11-02\n- [x] Old 🆔 cc3\n- [x] Dated 🆔 dd4 ✅ 2026-10-20"
     vault["30_Resources/Evergreen/Seen.md"] = "---\ntype: evergreen\n---\nNew."
     vault["30_Resources/Evergreen/Stated.md"] = "---\ntype: evergreen\ncreated: 2026-11-02\n---\nNew."
     take_vault(database, vault, 24)  # 3 November
     tasks = {(row["day"].isoformat()[5:], row["dated_by_vault"], row["dated_by_observation"])
-             for row in rows(database, "SELECT * FROM gold.vault_tasks_completed_daily")}
+             for row in rows(database, "SELECT * FROM gold.vault_tasks_done_daily")}
     assert tasks == {("10-20", 1, 0), ("11-02", 1, 0), ("11-03", 0, 1)}
     notes = {(row["day"].isoformat()[5:], row["dated_by_vault"], row["dated_by_observation"])
              for row in rows(database, """SELECT day, sum(dated_by_vault) AS dated_by_vault,
                  sum(dated_by_observation) AS dated_by_observation FROM gold.vault_notes_created_split_daily
                  GROUP BY day""")}
     assert notes == {("11-01", 1, 0), ("11-02", 1, 0), ("11-03", 0, 1)}
-    written = rows(database, "SELECT day, sum(note_days) AS n FROM gold.vault_notes_written_daily GROUP BY day")
+    written = rows(database, "SELECT day, sum(note_days) AS n FROM gold.vault_notes_written_split_daily GROUP BY day")
     assert [(row["day"].day, row["n"]) for row in written] == [(3, 3)]  # two new notes and the changed task list
 
     # Reopened, then done again: the later day counts. A task taken out after it was done stays completed.
@@ -232,7 +232,7 @@ def test_vault_metrics_use_the_stated_date_else_the_observed_one(database):
     take_vault(database, vault, 48)
     vault[TASKS] = "- [x] Write 🆔 aa1\n- [x] Old 🆔 cc3"
     take_vault(database, vault, 72)  # 5 November
-    assert vault_rows(database, "vault_tasks_completed_daily", "tasks_completed") == {
+    assert vault_rows(database, "vault_tasks_done_daily", "tasks_completed") == {
         ("10-20",): 1, ("11-02",): 1, ("11-05",): 1}
     excluded = {row["metric_code"]: row["items"] for row in rows(database, "SELECT * FROM gold.metric_exclusion")}
     assert excluded["vault.tasks_completed.daily"] == 1  # done before anyone looked, without a date
@@ -244,10 +244,10 @@ def test_vault_metrics_use_the_stated_date_else_the_observed_one(database):
     assert watched == [2, 3, 4, 5]
 
     before = [rows(database, f"SELECT * FROM gold.{name} ORDER BY 1, 11, 12, 13, 14, 15") for name in
-              ("vault_notes_created_split_daily", "vault_tasks_completed_daily", "vault_notes_written_daily")]
+              ("vault_notes_created_split_daily", "vault_tasks_done_daily", "vault_notes_written_split_daily")]
     silver.rebuild(database.engine)
     assert [rows(database, f"SELECT * FROM gold.{name} ORDER BY 1, 11, 12, 13, 14, 15") for name in
-            ("vault_notes_created_split_daily", "vault_tasks_completed_daily", "vault_notes_written_daily")] == before
+            ("vault_notes_created_split_daily", "vault_tasks_done_daily", "vault_notes_written_split_daily")] == before
 
 
 def knowledge_vault():
@@ -410,7 +410,7 @@ def test_every_metric_can_be_queried_by_its_definition(database, collection):
     take(database, collection, FIRST)
     take_vault(database, VAULT)
     definitions = rows(database, "SELECT * FROM gold.metric JOIN gold.metric_query USING (metric_code, metric_version)")
-    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 21
+    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 27
     for metric in definitions:
         columns = {row["column_name"] for row in rows(
             database, """SELECT column_name FROM information_schema.columns
@@ -492,3 +492,66 @@ def test_cards_held_and_backlog(database, collection):
     silver.rebuild(database.engine)
     assert [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}")))
             for name in ("anki_cards_held_daily", "anki_backlog_daily")] == before
+
+
+def test_projects_and_tasks(database):
+    archived = "40_Archive/Archived Projects"
+
+    def report(status, entries, text=""):
+        log = "".join(f"### {day}\n- Did.\n" for day in entries)
+        return (f"---\ntype: project\nstatus: {status}\ncreated: 2026-10-01\n---\n# Report\n{text}\n"
+                f"## Definition of Done\n- [x] a\n- [ ] b\n## Log\n{log}")
+
+    vault = {
+        "10_Projects/Report.md": report("active", ["2026-10-01", "2026-10-11"]),
+        f"{archived}/Done.md": "---\ntype: project\nstatus: done\ncreated: 2026-09-01\nclosed_date: 2026-09-21\n---\n",
+        f"{archived}/Silent.md": "---\ntype: project\nstatus: done\n---\n",
+        TASKS: "- [ ] Late 🆔 t1 ➕ 2026-10-01 📅 2026-10-30\n- [x] Done late 🆔 t2 ➕ 2026-10-01 📅 2026-10-05 ✅ 2026-10-07\n"
+               "- [x] Undated 🆔 t3 📅 2026-10-01\n- [ ] No dates 🆔 t4",
+    }
+    take_vault(database, vault)  # 2 November
+    vault["10_Projects/Report.md"] = report("paused", ["2026-10-01", "2026-10-11", "2026-11-03"])
+    vault[TASKS] = vault[TASKS].replace("📅 2026-10-30", "📅 2026-11-10") + "\n- [ ] New 🆔 t5"
+    take_vault(database, vault, 24)  # 3 November
+    vault["10_Projects/Report.md"] = report("active", ["2026-10-01", "2026-10-11", "2026-11-03"], "More text.")
+    take_vault(database, vault, 48)  # 4 November
+    vault["10_Projects/Report.md"] = report("done", ["2026-10-01", "2026-10-11", "2026-11-03"], "More text.")
+    vault[TASKS] = vault[TASKS].replace("- [ ] Late 🆔 t1 ➕ 2026-10-01 📅 2026-11-10",
+                                        "- [x] Late 🆔 t1 ➕ 2026-10-01 📅 2026-11-10 ✅ 2026-11-05")
+    take_vault(database, vault, 72)  # 5 November
+
+    def found(relation, measures, *columns, where="true"):
+        return {(k[0][5:], *k[1:]): v for k, v in amounts(database, relation, measures, "day", *columns, where=where).items()
+                if any(v)}
+
+    assert found("vault_projects_daily", ("projects", "dod_boxes", "dod_ticked"), "status_label") == {
+        ("11-02", "Active"): (1, 2, 1), ("11-02", "Done"): (2, 0, 0), ("11-03", "Paused"): (1, 2, 1),
+        ("11-03", "Done"): (2, 0, 0), ("11-04", "Active"): (1, 2, 1), ("11-04", "Done"): (2, 0, 0),
+        ("11-05", "Done"): (3, 2, 1)}
+    events = ("projects_started", "projects_done", "projects_paused", "projects_resumed", "days_to_close")
+    assert found("vault_project_events_daily", events) == {
+        ("09-01",): (1, 0, 0, 0, 0), ("09-21",): (0, 1, 0, 0, 20), ("10-01",): (1, 0, 0, 0, 0),
+        ("11-03",): (0, 0, 1, 0, 0), ("11-04",): (0, 0, 0, 1, 0), ("11-05",): (0, 1, 0, 0, 35)}
+    updates = ("log_entries", "days_since_previous", "with_previous", "changed_without_entry")
+    assert found("vault_project_updates_daily", updates) == {
+        ("10-01",): (1, 0, 0, 0), ("10-11",): (1, 10, 1, 0), ("11-03",): (1, 23, 1, 0), ("11-04",): (0, 0, 0, 1)}
+    assert found("vault_tasks_created_daily", ("tasks_created", "dated_by_observation")) == {
+        ("10-01",): (2, 0), ("11-03",): (1, 1)}
+    (rhythm,) = rows(database, """SELECT sum(new_task_days) AS a, sum(days_since_previous) AS b,
+                                  sum(with_previous) AS c FROM gold.vault_task_days_daily""")
+    assert (rhythm["a"], rhythm["b"], rhythm["c"]) == (2, 33, 1)
+    done = ("tasks_completed", "completed_with_due_date", "completed_on_time", "completed_late", "days_late")
+    assert found("vault_tasks_done_daily", done) == {("10-07",): (1, 1, 0, 1, 2), ("11-05",): (1, 1, 1, 0, 0)}
+    overdue = ("overdue_tasks", "overdue_days", "due_dates_moved", "days_moved")
+    assert found("vault_tasks_overdue_daily", overdue) == {
+        ("10-06",): (1, 1, 0, 0), ("10-31",): (1, 1, 0, 0), ("11-01",): (1, 2, 0, 0), ("11-02",): (1, 3, 0, 0),
+        ("11-03",): (0, 0, 1, 11)}
+    excluded = {row["metric_code"]: row["items"] for row in rows(database, "SELECT * FROM gold.metric_exclusion")}
+    assert (excluded["vault.project_events.daily"], excluded["vault.tasks_created.daily"],
+            excluded["vault.tasks_overdue.daily"]) == (1, 2, 1)
+
+    names = ("vault_projects_daily", "vault_project_events_daily", "vault_project_updates_daily",
+             "vault_tasks_created_daily", "vault_task_days_daily", "vault_tasks_done_daily", "vault_tasks_overdue_daily")
+    before = [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names]
+    silver.rebuild(database.engine)
+    assert [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names] == before
