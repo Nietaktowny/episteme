@@ -221,7 +221,8 @@ laptop. It reads gold.
 
 ## What exists today
 
-The [bronze layer](bronze.md) is in the schema `bronze`, and the foundation of the [silver layer](silver.md) in `silver`. Everything else is in the schema `episteme`: current mirrors (`notes`, `tasks`, `anki_*`), the
+The [bronze layer](bronze.md) is in the schema `bronze`, the [silver layer](silver.md) in `silver` and the first of the
+[gold layer](gold.md) in `gold`. Everything else is in the schema `episteme`: current mirrors (`notes`, `tasks`, `anki_*`), the
 [event log](events.md), health views, a small star schema and the [daily Anki answers](anki-daily-answers.md)
 tables. The event log page calls `events` "bronze"; that is an earlier, narrower use of the word, and `events` does
 not allow state to be reproduced.
@@ -231,7 +232,8 @@ not allow state to be reproduced.
 1. **Bronze.** Implemented, see [bronze layer](bronze.md).
 2. **Silver.** The static dimensions and the dimension and fact contracts first (written, see [silver layer](silver.md)); then reviews, cards and decks,
    then notes and tasks (written). The rebuild command (written).
-3. **Gold.** Move daily Anki answers here, check it against the current values, then add further metrics.
+3. **Gold.** Move daily Anki answers here, check it against the current values (written, see [gold layer](gold.md);
+   not yet read by the command line), then add further metrics.
 4. **Consumers.** The restricted database user in Atlas, then the EpistemeMCP, then Power BI.
 5. **Retire** the old tables once nothing reads them: the command line, TUI, health checks and reports use them now.
 

@@ -150,6 +150,8 @@ used without a defining note. The findings numbered 192 again: 122 in archived n
 60 topics not in canonical form, 6 listed misspellings and the 4 lanes. The one note that had appeared since the
 first observation was recorded as added; changes, renames and deletions have still not occurred there.
 
+`silver.anki_collection_current` is a view with one row, the rollover hour silver last took in from the collection.
+
 ## Rebuilding
 
 `python -m episteme.cli.atlas rebuild-silver` builds silver again from bronze, so that the present cleaning rules and
