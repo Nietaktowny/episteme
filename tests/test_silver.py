@@ -23,7 +23,7 @@ def database(postgres_url):
 def take(database, records, days=0):
     stamp = START + timedelta(days=days)
     source = bronze.Input("anki", bronze.sha256(repr((records, days)).encode()), stamp)
-    return bronze.load(database.engine, source, [bronze.Record("card", str(n), {"n": n}) for n in records], stamp)
+    return bronze.load(database.engine, source, [bronze.Record("probe", str(n), {"n": n}) for n in records], stamp)
 
 
 def facts(database, where="NOT is_deleted"):
@@ -40,7 +40,7 @@ def test_ingestions_become_facts_once_and_a_release_replaces_its_row(database):
     bronze.record_failure(database.engine, "obsidian", START, RuntimeError("x"))
     with pytest.raises(bronze.Quarantined):
         take(database, range(10), 1)
-    assert silver.load(database.engine) == silver.Loaded(3, 0)
+    assert silver.load(database.engine) == silver.Loaded(3, 0, 1)
     assert silver.load(database.engine) == silver.Loaded(0, 0)
     rows = facts(database)
     assert [row["status"] for row in rows] == ["Accepted", "Failed", "Quarantined"]
@@ -48,7 +48,7 @@ def test_ingestions_become_facts_once_and_a_release_replaces_its_row(database):
     assert rows[1]["records_seen"] is None and rows[2]["records_deleted"] == 90
     held = rows[2]["ingestion_id"]
     bronze.release(database.engine, held)
-    assert silver.load(database.engine) == silver.Loaded(1, 1)
+    assert silver.load(database.engine) == silver.Loaded(1, 1, 1)
     assert [row["status"] for row in facts(database) if row["ingestion_id"] == held] == ["Accepted"]
     assert [row["status"] for row in facts(database, "is_deleted")] == ["Quarantined"]
     assert first.ingestion_id == rows[0]["ingestion_id"]
@@ -57,9 +57,11 @@ def test_ingestions_become_facts_once_and_a_release_replaces_its_row(database):
 def test_the_static_dimensions_are_complete_and_labelled(database):
     tables = [row["t"] for row in database.engine.fetch_all(
         "SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'silver' AND table_name LIKE 'dim\\_%'")]
-    assert len(tables) == 10
+    assert len(tables) == 15
     for table in tables:
         name = table.removeprefix("dim_")
+        if name == "probe":
+            continue
         row = database.engine.fetch_one(
             f"""SELECT count(*) AS rows, count(DISTINCT {name}_label) AS labels,
                        count(*) FILTER (WHERE {name}_description = '') AS blank,

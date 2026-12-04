@@ -1,18 +1,20 @@
 """The silver layer: validated data modelled for analysis, built from bronze only.
 
-PostgreSQL only. See ``docs/silver.md``. So far it holds the static dimensions, which the migrations fill, and the
-fact of the bronze ingestions.
+PostgreSQL only. See ``docs/silver.md``. The migrations fill the static dimensions; loading adds the fact of the
+bronze ingestions and applies the Anki ingestions (:mod:`episteme.silver_anki`).
 """
 
 from dataclasses import dataclass
 
 from episteme.database._postgres import PostgresEngine
+from episteme.silver_anki import load_ingestion, pending
 
 
 @dataclass(frozen=True)
 class Loaded:
     added: int
     replaced: int
+    anki: int = 0
 
 
 # Every bronze ingestion as the fact states it.
@@ -56,10 +58,24 @@ _ADD = f"""WITH added AS (
 ) SELECT count(*) AS n FROM added"""
 
 
+_LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('silver', 0))"
+
+
 def load(engine: PostgresEngine) -> Loaded:
-    """Bring silver up to date with bronze, in one transaction. Loading again changes nothing."""
+    """Bring silver up to date with bronze. Loading again changes nothing.
+
+    The ingestion facts are one transaction, and so is each Anki ingestion: a failure keeps those before it.
+    """
     with engine.transaction():
-        engine.execute("SELECT pg_advisory_xact_lock(hashtextextended('silver', 0))")
+        engine.execute(_LOCK)
         replaced = engine.fetch_one(_RETIRE)["n"]
         added = engine.fetch_one(_ADD)["n"]
-    return Loaded(added, replaced)
+    applied = 0
+    while True:
+        with engine.transaction():
+            engine.execute(_LOCK)
+            waiting = pending(engine)
+            if not waiting:
+                return Loaded(added, replaced, applied)
+            load_ingestion(engine, waiting[0])
+        applied += 1
