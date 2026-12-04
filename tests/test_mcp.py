@@ -36,7 +36,7 @@ def gold(database, postgres_url, collection):
 
 def test_metrics_are_listed_with_what_they_cover(gold):
     found = {metric["metric"]: metric for metric in gold.list_metrics()}
-    assert len(found) == 10
+    assert len(found) == 14
     assert found["anki.recall.daily"]["ratios"] == ["recall", "mature_recall"]
     assert (found["anki.recall.daily"]["first_day"], found["anki.recall.daily"]["last_day"]) == ("2023-03-09",
                                                                                               found["anki.answers.daily"]["last_day"])
@@ -73,11 +73,15 @@ def row_of(gold, metric):
 
 def test_focus_shares_each_signal_apart(gold):
     answer = gold.focus(days=7, level="subject", limit=1)
-    assert set(answer["signals"]) == {"study_time", "cards_started", "cards_created"}
+    anki = {"study_time", "cards_started", "cards_created"}
+    assert set(answer["signals"]) == anki | {"evergreen_created", "evergreen_ankified"}
+    assert set(gold.focus(level="topic")["signals"]) == anki | {"sources_consumed"}
+    recent = gold.focus(end_day="2026-11-02", days=60)["signals"]
+    assert recent["evergreen_created"]["source"] == "obsidian" and recent["study_time"]["total"] == 0
     study = answer["signals"]["study_time"]
     assert len(study["rows"]) == 1 and study["omitted"] >= 0 and study["total"] > 0
     assert answer["window"]["first_day"] > answer["previous_window"]["last_day"]
-    assert gold.focus(days=3000)["previous_window"]["covered"] is False
+    assert gold.focus(days=3000)["signals"]["study_time"]["previous_covered"] is False
     for wrong in ({"level": "deck"}, {"days": 0}, {"end_day": "1999-01-01"}):
         with pytest.raises(QuestionError):
             gold.focus(**wrong)
@@ -133,3 +137,25 @@ def test_over_http(gold):
         wrong = call("tools/call", name="query_metric", arguments={"metric": "no.such"})
         assert wrong["isError"] and "The metrics are" in wrong["content"][0]["text"]
         assert client.post("/mcp", headers=HEADERS | {"Host": "elsewhere.example"}, json={}).status_code == 421
+
+
+def test_stock_measures_are_those_of_the_last_day(gold, database):
+    vault = dict(VAULT)
+    vault["30_Resources/Evergreen/Gap.md"] = ""
+    take_vault(database, vault, 24)  # 3 November
+    del vault["30_Resources/Evergreen/Gap.md"]
+    vault["30_Resources/Evergreen/Other gap.md"] = ""
+    vault["30_Resources/Evergreen/Third gap.md"] = ""
+    take_vault(database, vault, 48)  # 4 November
+    for period in ("month", "total"):
+        (row,) = gold.query("vault.knowledge_gaps.daily", "2026-11-02", "2026-11-04", period)["rows"]
+        assert (row["open_gaps"], row["gaps_added"], row["gaps_removed"]) == (2, 3, 1)
+    (row,) = gold.query("vault.knowledge_gaps.daily", "2026-11-02", "2026-11-03", "total")["rows"]
+    assert row["open_gaps"] == 1
+    days = gold.query("vault.knowledge_gaps.daily", "2026-11-02", "2026-11-04", "day")["rows"]
+    assert [d["open_gaps"] for d in days] == [0, 1, 2]
+    split = gold.query("vault.knowledge_gaps.daily", "2026-11-02", "2026-11-04", "total", ["folder_label"])["rows"]
+    assert [(r["folder_label"], r["open_gaps"]) for r in split] == [("30_Resources/Evergreen", 2)]
+    ankification = gold.query("vault.ankification.daily", "2026-11-02", "2026-11-04", "total")["rows"][0]
+    assert (ankification["evergreen_notes"], ankification["ankified_share"]) == (1, 0.0)
+    assert {m["metric"]: m["stock_measures"] for m in gold.list_metrics()}["vault.knowledge_gaps.daily"] == ["open_gaps"]
