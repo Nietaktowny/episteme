@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 
 from episteme_mcp.gold import Gold, QuestionError
 from episteme_mcp.server import build
-from test_gold import READER
+from test_gold import real_card_ids, READER
 from test_silver_anki import FIRST, collection, take  # noqa: F401
 from test_silver_vault import VAULT, database, take as take_vault  # noqa: F401
 
@@ -20,6 +20,7 @@ HEADERS = {"Accept": "application/json, text/event-stream", "Host": "episteme-mc
 
 @pytest.fixture
 def gold(database, postgres_url, collection):
+    real_card_ids(collection)
     take(database, collection, FIRST)
     take_vault(database, VAULT)
     database.engine.execute(f"DROP ROLE IF EXISTS {READER}")
@@ -35,7 +36,7 @@ def gold(database, postgres_url, collection):
 
 def test_metrics_are_listed_with_what_they_cover(gold):
     found = {metric["metric"]: metric for metric in gold.list_metrics()}
-    assert len(found) == 8
+    assert len(found) == 10
     assert found["anki.recall.daily"]["ratios"] == ["recall", "mature_recall"]
     assert (found["anki.recall.daily"]["first_day"], found["anki.recall.daily"]["last_day"]) == ("2023-03-09",
                                                                                               found["anki.answers.daily"]["last_day"])
@@ -52,15 +53,34 @@ def test_measures_are_added_up_and_then_divided(gold):
     days = gold.query("anki.recall.daily", "2023-03-13", "2023-03-14", "day")["rows"]
     assert [(d["day_label"], d["reviews"], d["recall"]) for d in days] == [("13 Mar 2023", 0, None), ("14 Mar 2023", 0, None)]
 
-    decks = gold.query("anki.deck_activity.daily", "2023-03-01", "2023-03-31", "month", ["root_deck_label"])["rows"]
+    decks = gold.query("anki.answers.daily", "2023-03-01", "2023-03-31", "month", ["root_deck_label"])["rows"]
     assert sum(row["answers"] for row in decks) == 8 and {row["month_label"] for row in decks} == {"Mar 2023"}
-    kept = gold.query("anki.deck_activity.daily", "2023-03-01", "2023-03-31", "total",
+    kept = gold.query("anki.answers.daily", "2023-03-01", "2023-03-31", "total",
                       filters={"deck_label": ["Programming"]})["rows"]
     assert [row["answers"] for row in kept] == [1]
-    none = gold.query("anki.deck_activity.daily", "2023-03-01", "2023-03-31", "total",
+    none = gold.query("anki.answers.daily", "2023-03-01", "2023-03-31", "total",
                       filters={"deck_label": ["No such deck' OR true --"]})["rows"]
     assert [row["answers"] for row in none] == [0]
-    assert "Programming" in gold.dimension_values("anki.deck_activity.daily", "deck_label", "2023-03-01")["values"]
+    assert "Programming" in gold.dimension_values("anki.answers.daily", "deck_label", "2023-03-01")["values"]
+    assert row_of(gold, "anki.recall.daily")["small_sample"] == ["recall", "mature_recall"]
+    assert row_of(gold, "anki.study_days.daily")["study_days"] == 5
+
+
+def row_of(gold, metric):
+    (row,) = gold.query(metric, "2023-03-09", "2023-03-15", "total")["rows"]
+    return row
+
+
+def test_focus_shares_each_signal_apart(gold):
+    answer = gold.focus(days=7, level="subject", limit=1)
+    assert set(answer["signals"]) == {"study_time", "cards_started", "cards_created"}
+    study = answer["signals"]["study_time"]
+    assert len(study["rows"]) == 1 and study["omitted"] >= 0 and study["total"] > 0
+    assert answer["window"]["first_day"] > answer["previous_window"]["last_day"]
+    assert gold.focus(days=3000)["previous_window"]["covered"] is False
+    for wrong in ({"level": "deck"}, {"days": 0}, {"end_day": "1999-01-01"}):
+        with pytest.raises(QuestionError):
+            gold.focus(**wrong)
 
 
 def test_every_metric_answers_every_period(gold):
@@ -74,7 +94,7 @@ def test_every_metric_answers_every_period(gold):
 @pytest.mark.parametrize("question, said", [
     ({"metric": "anki.nothing"}, "The metrics are"),
     ({"metric": "anki.recall.daily", "period": "decade"}, "period must be"),
-    ({"metric": "anki.recall.daily", "group_by": ["deck_label"]}, "no dimension"),
+    ({"metric": "anki.recall.daily", "group_by": ["lane_label"]}, "no dimension"),
     ({"metric": "anki.recall.daily", "filters": {"day": ["x"]}}, "no dimension"),
     ({"metric": "anki.recall.daily", "from_day": "March"}, "YYYY-MM-DD"),
     ({"metric": "anki.recall.daily", "from_day": "2030-01-01", "to_day": "2029-01-01"}, "after"),
@@ -102,12 +122,14 @@ def test_over_http(gold):
             return reply.json()["result"]
 
         tools = call("tools/list")["tools"]
-        assert {tool["name"] for tool in tools} == {"list_metrics", "data_status", "query_metric", "dimension_values"}
+        assert {tool["name"] for tool in tools} == {"list_metrics", "data_status", "query_metric", "dimension_values", "focus"}
         assert all(tool["annotations"]["readOnlyHint"] for tool in tools)
         answer = call("tools/call", name="query_metric",
                       arguments={"metric": "anki.answers.daily", "period": "total", "from_day": "2023-03-01",
                                  "to_day": "2023-03-31"})
         assert not answer.get("isError") and answer["structuredContent"]["rows"][0]["answers"] == 8
+        shares = call("tools/call", name="focus", arguments={"days": 7})
+        assert not shares.get("isError") and "study_time" in shares["structuredContent"]["signals"]
         wrong = call("tools/call", name="query_metric", arguments={"metric": "no.such"})
         assert wrong["isError"] and "The metrics are" in wrong["content"][0]["text"]
         assert client.post("/mcp", headers=HEADERS | {"Host": "elsewhere.example"}, json={}).status_code == 421

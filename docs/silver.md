@@ -78,6 +78,17 @@ compiled by PostgreSQL's JIT. With `jit` off for the load, the same replay of an
 without a kill. At 195 MiB it already failed in the first bronze load, so the margin was small. On Atlas the database
 now has 512 MiB.
 
+## Subjects
+
+`dim_subject` holds one version of each subject listed in the `Groups` table of the vault's
+`_system/My PKM/Subjects.md`, with its group (migration V28). Only that table is read, and values are taken as
+written; a subject is `lowercase_snake_case`. Each version of the note that bronze holds is applied in order, also
+those from before silver knew subjects. A table that cannot be read, or the note's removal, leaves the groups as they
+were and raises a finding (`entity` `subject_map`).
+
+`silver.anki_note_class` gives each Anki note, as tagged today, a row per pair of its subjects and topics with weights
+that add to 1; a subject without a listed group is `Ungrouped`. The Anki splits of [gold](gold.md#metrics) rest on it.
+
 ## The vault
 
 | Table | One row per | Notes |

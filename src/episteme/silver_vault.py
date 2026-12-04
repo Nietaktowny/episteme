@@ -45,6 +45,8 @@ _REASONS = {
     "invalid_date": "The value is not a date as YYYY-MM-DD.",
     "unknown_lane": "No note in 20_Lanes defines this lane.",
     "duplicate_task_id": "Another task has the same id.",
+    "invalid_subject_map": "The Groups table of the Subjects note cannot be read; the last good one is used.",
+    "missing_subject_map": "The Subjects note is gone; the last groups read are used.",
 }
 
 _WIKILINK = re.compile(r"(!?)\[\[([^\[\]]+?)\]\]")
@@ -681,7 +683,8 @@ class _Run:
     def _note_findings(self, paths: list[str], parsed: Mapping[str, Note], desired: Mapping[int, Mapping]) -> None:
         found = {(path, name, reason): ", ".join(values)
                  for path, note in parsed.items() for (name, reason), values in note.findings.items()}
-        self.findings("note", paths, [r for r in _REASONS if r not in ("unknown_lane", "duplicate_task_id")], found)
+        self.findings("note", paths, [r for r in _REASONS if r not in ("unknown_lane", "duplicate_task_id", "invalid_subject_map",
+                                                         "missing_subject_map")], found)
         # Whether a lane is defined depends on other notes, so every note is looked at.
         undefined = {row["lane_key"]: row["lane_code"] for row in self.engine.fetch_all(
             "SELECT lane_key, lane_code FROM silver.lane_current WHERE lane_key > 0 AND NOT is_defined")}

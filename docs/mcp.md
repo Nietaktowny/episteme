@@ -13,10 +13,11 @@ ObsidianMCP and AnkiMCP remain the tools.
 | `data_status` | how current each source is, the last read, open findings and what metrics leave out |
 | `query_metric` | the measures of a metric added up by day, week, month, year or in total, optionally split and filtered by dimensions |
 | `dimension_values` | the values a dimension takes in a range |
+| `focus` | shares of study time, cards started and cards created by subject group, subject or topic in a window of days, against the window before ([gold](gold.md#focus)) |
 
 `query_metric` returns, with the rows, the metric's version, time basis and coverage rule, the source's freshness, what
 the metric leaves out, and per period the number of covered and partial days. Ratios are divided after adding up; over
-nothing they are empty. A period without covered days has no row. Without `from_day` the range is the year before
+nothing they are empty, and a ratio over too few items is named in the row's `small_sample`. A period without covered days has no row. Without `from_day` the range is the year before
 `to_day`.
 
 Limits: 500 rows per answer, 15 s per statement, two questions at a time. A question that cannot be asked, such as an

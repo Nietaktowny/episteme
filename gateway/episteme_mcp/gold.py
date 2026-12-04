@@ -169,6 +169,58 @@ class Gold:
         return {"metric": metric, "dimension": dimension, "from_day": first.isoformat(), "to_day": last.isoformat(),
                 "values": found[:ROW_LIMIT], "more": len(found) > ROW_LIMIT}
 
+    def focus(self, end_day: str | None = None, days: int = 90, level: str = "group", limit: int = 20) -> dict:
+        """The shares of gold.focus, the largest of each signal first."""
+        if level not in ("group", "subject", "topic"):
+            raise QuestionError(f"level must be group, subject or topic, not {level!r}.")
+        if not 1 <= days <= 3660:
+            raise QuestionError("days must be between 1 and 3660.")
+        if not 1 <= limit <= 100:
+            raise QuestionError("limit must be between 1 and 100.")
+        end = _day(end_day, "end_day")
+        with self._cursor() as cursor:
+            cursor.execute("SELECT min(day) AS first_day, max(day) AS last_day FROM gold.anki_day")
+            covered = cursor.fetchone()
+            if covered["last_day"] is None:
+                raise QuestionError("No Anki day is covered yet.")
+            end = end or covered["last_day"]
+            if not covered["first_day"] <= end <= covered["last_day"]:
+                raise QuestionError(f"end_day must be between {covered['first_day']} and {covered['last_day']}.")
+            cursor.execute("SELECT * FROM gold.focus(%(end)s::date, %(days)s::integer, %(level)s::text)",
+                           {"end": end, "days": days, "level": level})
+            found = cursor.fetchall()
+            freshness = self._freshness(cursor, "anki")
+        first = end - timedelta(days=days - 1)
+        before = first - timedelta(days=days)
+        known = before >= covered["first_day"]
+        units = {"study_time": "seconds", "cards_started": "cards", "cards_created": "cards"}
+        # A signal with nothing in either window is there, and empty.
+        signals: dict[str, dict] = {name: {"total": 0, "previous_total": 0 if known else None, "rows": [], "omitted": 0}
+                                    for name in units}
+        for row in found:
+            signal = signals[row["signal"]]
+            signal["total"] += row["amount"]
+            if known:
+                signal["previous_total"] += row["previous_amount"]
+            signal["rows"].append(row)
+        for signal in signals.values():
+            ranked = sorted(signal["rows"], key=lambda r: (-max(r["share"] or 0, r["previous_share"] or 0),
+                                                           r["value_label"]))
+            signal["omitted"] = max(0, len(ranked) - limit)
+            signal["rows"] = [_row({k: row[k] for k in ("value_label", "amount", "share", "previous_amount",
+                                                         "previous_share", "change_points", "small_sample")})
+                              for row in ranked[:limit]]
+            signal["total"] = _plain(signal["total"])
+            signal["previous_total"] = _plain(signal["previous_total"])
+        return {
+            "metric": "learning.focus", "version": 1, "level": level, "grouping": "As is: today's tags and groups",
+            "window": {"first_day": first.isoformat(), "last_day": end.isoformat()},
+            "previous_window": {"first_day": before.isoformat(), "last_day": (first - timedelta(days=1)).isoformat(),
+                                "covered": known},
+            "units": units,
+            "source": freshness[0] if freshness else None, "signals": signals,
+        }
+
     def query(self, metric: str, from_day: str | None = None, to_day: str | None = None, period: str = "month",
               group_by: list[str] | None = None, filters: dict[str, list[str]] | None = None) -> dict:
         """The measures of a metric added up by period and dimensions, with the days each period covers."""
@@ -224,9 +276,14 @@ class Gold:
                            {"code": metric})
             left_out = [_row(row) for row in cursor.fetchall()]
         for row in found:
+            small = []
             for ratio in definition["ratios"]:
                 below = row[ratio["denominator"]]
                 row[ratio["name"]] = round(float(row[ratio["numerator"]]) / float(below), 4) if below else None
+                if below and below < ratio.get("min_denominator", 0):
+                    small.append(ratio["name"])
+            if small:
+                row["small_sample"] = small
         return {
             "metric": metric, "version": definition["metric_version"], "label": definition["metric_label"],
             "time_basis": definition["time_basis"], "grouping": definition["grouping"],

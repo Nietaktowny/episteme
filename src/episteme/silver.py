@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from episteme.database._postgres import PostgresEngine
 from episteme.silver_anki import load_ingestion as load_anki, pending as pending_anki
+from episteme.silver_subjects import load_ingestion as load_subjects, pending as pending_subjects
 from episteme.silver_vault import load_ingestion as load_vault, pending as pending_vault
 
 
@@ -78,6 +79,7 @@ def load(engine: PostgresEngine, anki: bool = True) -> Loaded:
         replaced = engine.fetch_one(_RETIRE)["n"]
         added = engine.fetch_one(_ADD)["n"]
     vault = _apply(engine, pending_vault, load_vault)
+    _apply(engine, pending_subjects, load_subjects)
     return Loaded(added, replaced, _apply(engine, pending_anki, load_anki) if anki else 0, vault)
 
 
@@ -85,7 +87,7 @@ def load(engine: PostgresEngine, anki: bool = True) -> Loaded:
 KEPT = ("dim_date", "dim_hour", "dim_source_system", "dim_ingestion_status", "dim_rating", "dim_review_kind",
         "dim_card_state", "dim_card_availability", "dim_task_status", "dim_change_kind", "value_alias")
 #: Versioned dimensions: emptied apart from their special members, whose surrogate keys are negative.
-VERSIONED = ("lane", "domain", "topic", "note", "task", "anki_note_type", "deck", "anki_note", "anki_tag", "card")
+VERSIONED = ("subject", "lane", "domain", "topic", "note", "task", "anki_note_type", "deck", "anki_note", "anki_tag", "card")
 #: Everything else built from bronze.
 BUILT = ("bridge_note_topic", "bridge_note_link", "bridge_anki_note_tag", "fact_note_state", "fact_task_change",
          "fact_review", "fact_card_change", "fact_ingestion", "reject", "load_step")

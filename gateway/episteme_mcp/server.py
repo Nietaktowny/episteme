@@ -23,7 +23,8 @@ INSTRUCTIONS = """Episteme holds the history of the owner's learning: metrics ov
 vault. Use it for how something changed over time. For the present state of cards or notes, or to change them, use the
 Anki and Obsidian tools instead.
 
-Start with list_metrics, then query_metric. When you report a value, say which metric and range it is, and mention what
+For where attention went, and how that shifted, start with focus. Otherwise start with list_metrics, then
+query_metric. When you report a value, say which metric and range it is, and mention what
 limits it: a stale source, partial days, or items a metric leaves out. A day that is not covered is unknown, not zero.
 Do not add up or average ratios; query a longer period instead."""
 
@@ -73,6 +74,21 @@ def build(gold: Gold, hosts: list[str] | None = None, path: str = "/mcp") -> Fas
             filters: Dimension to the exact values to keep, such as {"lane_label": ["Career"]}.
         """
         return await ask(gold.query, metric, from_day, to_day, period, group_by, filters)
+
+    @server.tool(annotations=_READS)
+    async def focus(end_day: str | None = None, days: int = 90, level: str = "group",
+                    limit: int = 20) -> dict[str, Any]:
+        """Where learning attention went: shares of study time, cards started and cards created by subject, in a window
+        of days ending on a date, and the change in percentage points from the window before. The signals are
+        separate; do not blend them. Unknown is activity without a subject.
+
+        Args:
+            end_day: Last day of the window, YYYY-MM-DD. Default: the last covered day.
+            days: Length of the window.
+            level: group, subject or topic.
+            limit: How many rows of each signal, largest first.
+        """
+        return await ask(gold.focus, end_day, days, level, limit)
 
     @server.tool(annotations=_READS)
     async def dimension_values(metric: str, dimension: str, from_day: str | None = None,

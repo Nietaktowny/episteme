@@ -3,7 +3,8 @@
 Gold holds the metrics, and is what consumers read. It is PostgreSQL only, in the schema `gold`, and consists of views
 over [silver](silver.md), so a changed rule needs a migration and no reload. See the
 [data architecture](data-architecture.md#gold-decided). Begun with migration V25; V26 added the metrics beyond the
-daily answers, and V27 the [reader](#access).
+daily answers, V27 the [reader](#access) and V28 subjects and the splits. What is still to come is in
+[Learning metrics](metrics.md).
 
 | View | One row per | Holds |
 |---|---|---|
@@ -11,7 +12,7 @@ daily answers, and V27 the [reader](#access).
 | `gold.metric_query` | metric version | source, view of the covered days, measures, dimensions and ratios |
 | `gold.metric_exclusion` | metric that leaves items out | why, and how many now |
 | `gold.source_freshness` | source | publication and observation time of the data, its age, the last attempt, ingestions waiting and open findings |
-| `gold.anki_day`, `gold.vault_dated_day`, `gold.vault_observed_day` | covered day | calendar labels and coverage |
+| `gold.anki_day`, `gold.anki_created_day`, `gold.vault_dated_day`, `gold.vault_observed_day` | covered day | calendar labels and coverage |
 | a view per [metric](#metrics) | day, and the metric's dimensions | measures, coverage, calendar labels and the metric's name and version |
 
 `freshness` is `recent` if the latest data in silver was observed within two hours, else `stale`; `missing` if there is
@@ -24,17 +25,30 @@ measures can be added over days and over its dimensions. A ratio is divided only
 
 | Metric | View | Measures | Dimensions |
 |---|---|---|---|
-| `anki.answers.daily` 2 | `anki_answers_daily` | `answers` | |
-| `anki.study_time.daily` 1 | `anki_study_time_daily` | `study_seconds`, `answers`; ratio `seconds_per_answer` | |
-| `anki.recall.daily` 1 | `anki_recall_daily` | `reviews`, `reviews_recalled` and the same for mature cards; ratios `recall`, `mature_recall` | |
-| `anki.cards_started.daily` 1 | `anki_cards_started_daily` | `cards_started` | |
-| `anki.deck_activity.daily` 1 | `anki_deck_activity_daily` | `answers`, `study_seconds`, `reviews`, `reviews_recalled`; ratio `recall` | `deck_label`, `root_deck_label`, as is |
+| `anki.answers.daily` 3 | `anki_answers_split_daily` | `answers` | Anki splits |
+| `anki.study_time.daily` 2 | `anki_study_time_split_daily` | `study_seconds`, `answers`; ratio `seconds_per_answer` | Anki splits |
+| `anki.recall.daily` 2 | `anki_recall_split_daily` | `reviews`, `reviews_recalled` and the same for mature cards; ratios `recall`, `mature_recall` | Anki splits |
+| `anki.ratings.daily` 1 | `anki_ratings_daily` | `rated`, `again`, `hard`, `good`, `easy`; their shares | Anki splits |
+| `anki.study_days.daily` 1 | `anki_study_days_daily` | `study_days`, `days`; ratio `share_of_days` | none |
+| `anki.cards_started.daily` 2 | `anki_cards_started_split_daily` | `cards_started` | Anki splits |
+| `anki.cards_created.daily` 1 | `anki_cards_created_daily` | `cards_created` | Anki splits |
 | `vault.notes_created.daily` 1 | `vault_notes_created_daily` | `notes_created`, `dated_by_vault`, `dated_by_observation` | `note_type_label`, `lane_label`, as is |
 | `vault.tasks_completed.daily` 1 | `vault_tasks_completed_daily` | `tasks_completed`, `dated_by_vault`, `dated_by_observation` | `lane_label`, as is |
 | `vault.notes_written.daily` 1 | `vault_notes_written_daily` | `note_days` | `note_type_label`, `lane_label`, as was |
 
 The exact filters and coverage rules are in `gold.metric`.
 
+- **Anki splits** are `subject_group_label`, `subject_label`, `topic_label`, `deck_label`, `root_deck_label` and
+  `origin_label`, all as is: today's tags, decks and groups, also for old answers. Subjects and topics come from the
+  note's `domain::` and `topic::` tags, ignoring case; groups from the vault's `Subjects` note
+  ([silver](silver.md#subjects)). A note with several is split equally, so measures can be fractions and add up to the
+  whole. `origin_label` says whether the note is tagged `auto_generated`; without the tag it is not known who made it.
+  Cards deleted before Episteme saw them are Unknown in every split.
+- **Small samples:** a ratio over fewer than 30 reviews or answers is named in the row's `small_sample` by the
+  EpistemeMCP; the limit is in `gold.metric_query.ratios`.
+- **Study days** has no splits, since a day with two subjects would count twice.
+- **Cards created** counts every card Episteme knows, by the creation time in its id. Imported cards keep the date
+  they were made, so days before the first review exist and are partial.
 - **Recall** counts answers to due cards (kind Review): remembered means Hard, Good or Easy. A card is mature when its
   interval before the review was at least 21 days.
 - **Views with dimensions** have rows only where something happened. Which days are covered is in the view that
@@ -48,7 +62,7 @@ The exact filters and coverage rules are in `gold.metric`.
 
 ```sql
 SELECT month_label, sum(reviews_recalled)::numeric / nullif(sum(reviews), 0) AS recall
-FROM gold.anki_recall_daily GROUP BY month_sort, month_label ORDER BY month_sort;
+FROM gold.anki_recall_split_daily GROUP BY month_sort, month_label ORDER BY month_sort;
 SELECT lane_label, sum(tasks_completed) AS tasks FROM gold.vault_tasks_completed_daily
 WHERE day >= DATE '2026-11-01' GROUP BY lane_label ORDER BY tasks DESC;
 ```
@@ -58,7 +72,23 @@ of an Anki metric took 0.5 s, activity by deck 1.3 s, a vault metric under 0.1 s
 view's answers, study time, reviews and recalled reviews added up to the collection-wide metrics. 543 notes and 23
 completed tasks had a stated date; 392 notes without one had been there from the start.
 
+## Focus
+
+`learning.focus`, the function `gold.focus(last_day, window_days, level)`, gives each subject group's, subject's or
+topic's share of three signals in the window of days ending on `last_day` (default: the last covered Anki day, 90 days,
+groups): `study_time` in seconds, `cards_started` and `cards_created`. Beside each stand the share in the window of the
+same length before and the change in percentage points. The signals are separate and never blended. Unknown is part of
+the whole. The window before is empty unless the review log reaches back to its first day. `small_sample` marks a row
+resting on fewer than 30 answers or cards in both windows.
+
+```sql
+SELECT * FROM gold.focus(DATE '2026-11-30', 90, 'subject') WHERE signal = 'study_time';
+```
+
 ## Daily Anki answers, version 2
+
+Version 3 of the metric, above, splits these answers. The view of version 2 stays, as the covered days of the Anki
+metrics are its days.
 
 `anki.answers.daily` counts answers across the whole collection per Anki day: review log entries of the kinds
 Learning, Review, Relearning and Filtered, whatever happened to the card since.
@@ -100,3 +130,7 @@ database access of the `episteme-mcp` app: it may connect to the database and ho
 `gold.grant_readers()` gives it `USAGE` on `gold` and `SELECT` on its relations, also those added later. V27 calls the
 function, and so does every Atlas `sync`, which covers a user created after the migration. The user has no grant on
 bronze, silver or the older tables; gold views run with their owner's rights.
+
+Measured on 2026-12-04, with V28, on a copy of a local Anki collection and vault in a PostgreSQL limited to 512 MiB:
+reading all of an Anki metric took 0.3 to 1.9 s, focus 1.6 to 1.8 s, and no process was killed. 224,445 answers added
+up to the same total as in version 2.
