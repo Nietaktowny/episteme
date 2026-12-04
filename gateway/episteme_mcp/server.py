@@ -93,6 +93,19 @@ def build(gold: Gold, hosts: list[str] | None = None, path: str = "/mcp") -> Fas
         return await ask(gold.focus, end_day, days, level, limit)
 
     @server.tool(annotations=_READS)
+    async def knowledge_to_cards(end_day: str | None = None, days: int = 90, level: str = "group") -> dict[str, Any]:
+        """Knowledge written beside cards made, by subject, in a window of days: Evergreen notes created and ankified
+        and Anki cards created, each with its share, and the share of notes less the share of cards in percentage
+        points. A particular note cannot be linked to its cards. Unknown is without a subject.
+
+        Args:
+            end_day: Last day of the window, YYYY-MM-DD. Default: the last day both sources cover.
+            days: Length of the window.
+            level: group or subject.
+        """
+        return await ask(gold.knowledge_to_cards, end_day, days, level)
+
+    @server.tool(annotations=_READS)
     async def dimension_values(metric: str, dimension: str, from_day: str | None = None,
                                to_day: str | None = None) -> dict[str, Any]:
         """The values a dimension of a metric takes in a range of days, to filter query_metric by."""

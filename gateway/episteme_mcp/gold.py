@@ -237,6 +237,24 @@ class Gold:
             "sources": freshness, "signals": signals,
         }
 
+    def knowledge_to_cards(self, end_day: str | None = None, days: int = 90, level: str = "group") -> dict:
+        """The rows of gold.knowledge_to_cards."""
+        if level not in ("group", "subject"):
+            raise QuestionError(f"level must be group or subject, not {level!r}: Evergreen notes state no topics.")
+        if not 1 <= days <= 3660:
+            raise QuestionError("days must be between 1 and 3660.")
+        end = _day(end_day, "end_day")
+        with self._cursor() as cursor:
+            cursor.execute("SELECT * FROM gold.knowledge_to_cards(%(end)s::date, %(days)s::integer, %(level)s::text)",
+                           {"end": end, "days": days, "level": level})
+            found = [_row(row) for row in cursor.fetchall()]
+            freshness = self._freshness(cursor)
+        window = {"first_day": found[0]["window_first"], "last_day": found[0]["window_last"]} if found else None
+        for row in found:
+            del row["window_first"], row["window_last"]
+        return {"metric": "learning.knowledge_to_cards", "version": 1, "level": level,
+                "grouping": "As is: today's tags and groups", "window": window, "sources": freshness, "rows": found}
+
     def query(self, metric: str, from_day: str | None = None, to_day: str | None = None, period: str = "month",
               group_by: list[str] | None = None, filters: dict[str, list[str]] | None = None) -> dict:
         """The measures of a metric added up by period and dimensions, with the days each period covers."""

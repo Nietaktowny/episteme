@@ -53,12 +53,12 @@ Vault metrics split by note type, folder, lane and archived, plus subject or top
 
 Task counts say nothing about the size of the work and are context for the rhythm and the due dates.
 
-## Proposed, not yet accepted
+## How Anki areas grow
 
-Asked for by the owner on 2026-12-04, for review. Cards created by subject, topic and deck, and the share of Evergreen
-notes ankified by subject, exist already.
+Asked for and accepted by the owner on 2026-12-04. Cards created by subject, topic and deck, and the share of Evergreen
+notes ankified by subject, existed already.
 
-| Proposed metric | Measures | History from |
+| Metric | Measures | History from |
 |---|---|---|
 | `anki.cards_removed` | cards deleted, by the subject, topic and deck they last had | Episteme's first copy of the collection, 2026-12-03 |
 | `anki.cards_moved` | cards whose deck, subject or topic changed, from where to where; neither added nor removed | 2026-12-03 |
@@ -97,7 +97,7 @@ fronts, repeatedly failed cards, and how long new and suspended cards have waite
 | Step | Delivers | Accepted when |
 |---|---|---|
 | 1. Subjects and focus (done) | subject dimension; Anki splits, ratings, study days, cards created; focus from Anki signals | totals equal those before, and months the owner remembers look right |
-| 2. Knowledge flow (done) | notes created redefined, sources, gaps, ankification; vault signals in focus | counts match hand checks in the vault |
+| 2. Knowledge flow (done) | notes created redefined, sources, gaps, ankification; vault signals in focus; [how Anki areas grow](#how-anki-areas-grow) | counts match hand checks in the vault |
 | 3. Knowledge held | cards held, backlog | today's figures reconcile with Anki, differences explained |
 | 4. Projects and tasks | projects, project updates, tasks; splits of notes written | monthly counts match the vault |
 | 5. Daily notes and reviews | daily notes, weekly reviews | empty and written days match sampled notes |

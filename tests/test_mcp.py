@@ -36,7 +36,7 @@ def gold(database, postgres_url, collection):
 
 def test_metrics_are_listed_with_what_they_cover(gold):
     found = {metric["metric"]: metric for metric in gold.list_metrics()}
-    assert len(found) == 14
+    assert len(found) == 19
     assert found["anki.recall.daily"]["ratios"] == ["recall", "mature_recall"]
     assert (found["anki.recall.daily"]["first_day"], found["anki.recall.daily"]["last_day"]) == ("2023-03-09",
                                                                                               found["anki.answers.daily"]["last_day"])
@@ -126,7 +126,8 @@ def test_over_http(gold):
             return reply.json()["result"]
 
         tools = call("tools/list")["tools"]
-        assert {tool["name"] for tool in tools} == {"list_metrics", "data_status", "query_metric", "dimension_values", "focus"}
+        assert {tool["name"] for tool in tools} == {"list_metrics", "data_status", "query_metric", "dimension_values", "focus",
+                                                  "knowledge_to_cards"}
         assert all(tool["annotations"]["readOnlyHint"] for tool in tools)
         answer = call("tools/call", name="query_metric",
                       arguments={"metric": "anki.answers.daily", "period": "total", "from_day": "2023-03-01",
@@ -159,3 +160,12 @@ def test_stock_measures_are_those_of_the_last_day(gold, database):
     ankification = gold.query("vault.ankification.daily", "2026-11-02", "2026-11-04", "total")["rows"][0]
     assert (ankification["evergreen_notes"], ankification["ankified_share"]) == (1, 0.0)
     assert {m["metric"]: m["stock_measures"] for m in gold.list_metrics()}["vault.knowledge_gaps.daily"] == ["open_gaps"]
+
+
+def test_knowledge_beside_cards(gold):
+    answer = gold.knowledge_to_cards(end_day="2026-11-02", days=3660, level="subject")
+    assert answer["window"]["last_day"] == "2026-11-02" and answer["rows"]
+    with pytest.raises(QuestionError, match="no topics"):
+        gold.knowledge_to_cards(level="topic")
+    (size,) = gold.query("anki.collection_size.daily", period="total")["rows"]
+    assert size["cards"] > 0 and size["cards_added"] == 0
