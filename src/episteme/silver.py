@@ -61,8 +61,10 @@ _ADD = f"""WITH added AS (
 _LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('silver', 0))"
 
 
-def load(engine: PostgresEngine) -> Loaded:
+def load(engine: PostgresEngine, anki: bool = True) -> Loaded:
     """Bring silver up to date with bronze. Loading again changes nothing.
+
+    With ``anki`` off only the ingestion facts are loaded.
 
     The ingestion facts are one transaction, and so is each Anki ingestion: a failure keeps those before it.
     """
@@ -71,7 +73,7 @@ def load(engine: PostgresEngine) -> Loaded:
         replaced = engine.fetch_one(_RETIRE)["n"]
         added = engine.fetch_one(_ADD)["n"]
     applied = 0
-    while True:
+    while anki:
         with engine.transaction():
             engine.execute(_LOCK)
             waiting = pending(engine)
@@ -79,3 +81,4 @@ def load(engine: PostgresEngine) -> Loaded:
                 return Loaded(added, replaced, applied)
             load_ingestion(engine, waiting[0])
         applied += 1
+    return Loaded(added, replaced, applied)

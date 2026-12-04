@@ -258,7 +258,7 @@ def _run_job(command, environment, work, s3, episteme):
             except Exception:
                 logger.exception("The Anki copy was not taken into bronze.")
                 failures.append("anki")
-        if not _silver(episteme.data.engine):
+        if not _silver(episteme.data.engine, anki=environment.get("ATLAS_SILVER_ANKI") == "on"):
             failures.append("silver")
         if vault_error is not None:
             raise vault_error
@@ -303,12 +303,12 @@ def _download_vault(s3, environment, work: Path, received: dict[str, Any] | None
     logger.info("Downloaded %d notes in %.1f s.", notes, time.perf_counter() - started)
 
 
-def _silver(engine) -> bool:
+def _silver(engine, anki: bool) -> bool:
     """Build silver from what bronze holds. A failure is logged and leaves silver as it was."""
     from episteme import silver
 
     try:
-        loaded = silver.load(engine)
+        loaded = silver.load(engine, anki=anki)
     except Exception:
         logger.exception("Silver was not loaded.")
         return False
