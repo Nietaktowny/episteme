@@ -73,6 +73,11 @@ On a copy of a real collection (14,771 notes, 232,000 reviews) a first build too
 256 MiB, with no process killed, and added about 90 MB; 5,356 cards were inferred. A small later input took 2 s. This
 test did not predict Atlas.
 
+Reproduced afterwards with 210 MiB, half a CPU and no autovacuum: the review load was killed for memory, its plan
+compiled by PostgreSQL's JIT. With `jit` off for the load, the same replay of an early and a later input finished
+without a kill. At 195 MiB it already failed in the first bronze load, so the margin is small. This is not yet shown
+on Atlas.
+
 ## Contracts
 
 Triggers enforce the rules of the [data architecture](data-architecture.md#silver-decided). A table opts in with a
