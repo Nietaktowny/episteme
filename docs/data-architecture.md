@@ -3,8 +3,8 @@
 Episteme's database is an ETL database in three layers: **bronze**, **silver** and **gold**.
 
 Sections marked *Decided* are the owner's decisions of 2026-12-03 and guide all later work. Sections marked
-*Proposed* are the suggested way to carry them out and may change during design. Only the [bronze layer](bronze.md)
-is implemented, and runs on Atlas since 2026-12-03; see [What exists today](#what-exists-today).
+*Proposed* are the suggested way to carry them out and may change during design. The [bronze layer](bronze.md)
+runs on Atlas since 2026-12-03 and the [silver layer](silver.md) is begun; see [What exists today](#what-exists-today).
 
 ## The layers (decided)
 
@@ -67,7 +67,7 @@ A dimension that changes is a slowly changing dimension of type 2 with two surro
 | `<name>_description` | What the entity or value is, in a sentence |
 | `<name>_sort` | Order of the labels |
 | attributes | Typed source values |
-| `valid_from`, `valid_to` | Half-open validity period; the current version has `valid_to = 'infinity'` |
+| `valid_from`, `valid_to` | Half-open validity period; the current version has `valid_to = 9999-01-01` (not `infinity`, which Python and some BI clients cannot read) |
 | `is_current` | Whether this is the latest version |
 | `is_deleted`, `deleted_at` | Soft deletion |
 | `inserted_at`, `updated_at` | Bookkeeping |
@@ -149,7 +149,7 @@ First model:
 | Kind | Candidates |
 |---|---|
 | Versioned dimensions | vault note, card, deck, Anki note type, domain, lane, topic |
-| Static dimensions | date, source system, rating, review kind, card state |
+| Static dimensions | date, hour, source system, ingestion status, rating, review kind, card state, card availability, task status, change kind |
 | Bridges | note to topic, Anki note to tag |
 | Facts | review (one per review), card state (one per card change), note state (one per note change), task change, ingestion |
 
@@ -219,7 +219,7 @@ laptop. It reads gold.
 
 ## What exists today
 
-The [bronze layer](bronze.md) is in the schema `bronze`. Everything else is in the schema `episteme`: current mirrors (`notes`, `tasks`, `anki_*`), the
+The [bronze layer](bronze.md) is in the schema `bronze`, and the foundation of the [silver layer](silver.md) in `silver`. Everything else is in the schema `episteme`: current mirrors (`notes`, `tasks`, `anki_*`), the
 [event log](events.md), health views, a small star schema and the [daily Anki answers](anki-daily-answers.md)
 tables. The event log page calls `events` "bronze"; that is an earlier, narrower use of the word, and `events` does
 not allow state to be reproduced.
@@ -227,7 +227,7 @@ not allow state to be reproduced.
 ## Path from here (proposed)
 
 1. **Bronze.** Implemented, see [bronze layer](bronze.md).
-2. **Silver.** The static dimensions and the dimension and fact contracts first; then reviews, cards and decks,
+2. **Silver.** The static dimensions and the dimension and fact contracts first (written, see [silver layer](silver.md)); then reviews, cards and decks,
    then notes and tasks. Add the rebuild command.
 3. **Gold.** Move daily Anki answers here, check it against the current values, then add further metrics.
 4. **Consumers.** The restricted database user in Atlas, then the EpistemeMCP, then Power BI.

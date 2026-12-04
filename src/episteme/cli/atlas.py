@@ -258,6 +258,8 @@ def _run_job(command, environment, work, s3, episteme):
             except Exception:
                 logger.exception("The Anki copy was not taken into bronze.")
                 failures.append("anki")
+        if not _silver(episteme.data.engine):
+            failures.append("silver")
         if vault_error is not None:
             raise vault_error
     elif command in ("sync", "snapshot"):
@@ -281,7 +283,7 @@ def _run_job(command, environment, work, s3, episteme):
             _retain_anki_copy(s3, archive, path, publication, datetime.now(UTC),
                               int(environment["ATLAS_ANKI_RAW_MAX_BYTES"]))
         if failures:
-            raise RuntimeError(f"Synced, but not taken into bronze: {', '.join(failures)}")
+            raise RuntimeError(f"Synced, but these layer loads failed: {', '.join(failures)}")
         return f"sync: {result.changed} change(s) in {result.duration_seconds:.1f} s"
     if command == "snapshot":
         snapshot = episteme.snapshot(overwrite=True)
@@ -299,6 +301,19 @@ def _download_vault(s3, environment, work: Path, received: dict[str, Any] | None
     notes = fetch_vault(s3, environment["OBSIDIAN_VAULT_S3_BUCKET_VAULT"], work / "vault",
                         minimum_notes=int(environment.get("ATLAS_MINIMUM_NOTES", "100")), received=received)
     logger.info("Downloaded %d notes in %.1f s.", notes, time.perf_counter() - started)
+
+
+def _silver(engine) -> bool:
+    """Build silver from what bronze holds. A failure is logged and leaves silver as it was."""
+    from episteme import silver
+
+    try:
+        loaded = silver.load(engine)
+    except Exception:
+        logger.exception("Silver was not loaded.")
+        return False
+    logger.info("Silver: %d ingestion(s) added, %d replaced.", loaded.added, loaded.replaced)
+    return True
 
 
 def _bronze_vault(engine, root: Path, manifest: dict[str, Any]) -> bool:

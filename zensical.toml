@@ -9,6 +9,7 @@ nav = [
   { "Responsibilities" = "responsibilities.md" },
   { "Data architecture" = "data-architecture.md" },
   { "Bronze layer" = "bronze.md" },
+  { "Silver layer" = "silver.md" },
   { "Architecture evolution" = "architecture-evolution.md" },
   { "Command line" = "cli.md" },
   { "Database views" = "views.md" },
