@@ -1,5 +1,8 @@
 # Daily Anki answers
 
+The [gold layer](gold.md) holds version 2 of this metric. This page is about version 1, which is still what the command
+line reads.
+
 `anki.answers.daily` version 1 counts answers across the entire Anki collection. Its grain is one Anki day. The definition lives in PostgreSQL V19 and counts learning, review, relearning and filtered entries. Manual changes and unknown entry kinds do not count. A card's deletion or move does not change the attribution of its reviews. Sum the integer counts to roll up covered days and report any partial or missing days separately.
 
 An Anki day starts at the configured rollover hour in **Europe/Warsaw**. The calculation compares each UTC review timestamp with that Warsaw date’s rollover boundary. At a repeated hour it uses the standard-time occurrence. At a skipped hour it moves the boundary forward by the DST gap. Each validated run stores its rollover. If the source changes the configured hour, the next publication recomputes dates with the new hour and retains the old result under its original run.
