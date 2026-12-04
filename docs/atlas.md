@@ -22,6 +22,8 @@ gold (see [Rollout of 0.13.0](#rollout-of-0130)).
 Version 0.14.0, also that day, adds the knowledge held: young and mature cards, and the backlog (see
 [Rollout of 0.14.0](#rollout-of-0140)).
 
+Version 0.15.0, also that day, adds projects and tasks (see [Rollout of 0.15.0](#rollout-of-0150)).
+
 ## What the jobs do
 
 | Job | When | What |
@@ -336,4 +338,26 @@ Today's figures, read as `powerbi`, beside searches in the Anki collection just 
 | Overdue cards | 359 | 359 (`is:due prop:due<0`) |
 
 The 359 cards were overdue by 14,149 days together. Reading today's cards held took 1.0 s, the backlog 0.2 s.
+
+## Rollout of 0.15.0
+
+All times Warsaw, 2026-12-04. Built from commit `3b60c5c` as `episteme` `sha256:b03172a4...` and `episteme-mcp`
+`sha256:17766b45...`; promoted by atlas-apps commit `6e0d1e3`. Before the release, 2477 tests passed and one
+was skipped, the upgrade was rehearsed with the built images, and data loaded by 0.14.0 was upgraded and rebuilt on
+copies.
+
+At 23:54 the migration job applied V32. A one-off job, `episteme-rebuild-silver-0150`, made from the `sync` job with
+its command replaced, applied 39 ingestions of the vault and 39 of Anki in 39.4 s. A sync started by hand at 23:56
+succeeded with no changes. Both Argo CD applications were Synced and Healthy, an unsigned request to the MCP endpoint
+got 401, and PostgreSQL recorded no out-of-memory kill.
+
+Checked read-only as `powerbi`:
+
+- 27 metrics. 59 projects: 14 active, 2 paused, 41 done and 2 abandoned, as many as the notes of the vault that
+  declare `type: project` without the three templates.
+- 59 projects started, 14 done and 1 abandoned have a day; 28 closed ones state none, and the 27 changed from `closed`
+  to done that day count as no closing. 347 log entries.
+- 313 tasks created and 305 completed; of 298 with a due date, 151 on time and 147 late, by 1,202 days together. No task
+  was open past its due date.
+- Anki answers and mature cards (8,916) were as before the rebuild.
 

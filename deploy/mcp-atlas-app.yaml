@@ -7,7 +7,7 @@ spec:
   template: container
   source:
     repository: github.com/Nietaktowny/episteme
-  image: ghcr.io/nietaktowny/episteme-mcp:0.14.0@sha256:8102b643d8e66d3edd2c5bfe9df09b7885f250de89d80ded821c27b6c9fc0c81
+  image: ghcr.io/nietaktowny/episteme-mcp:0.15.0@sha256:17766b450fd0d3306ac31684e12ce26e42bfafe2d38633aa9c89362b297cd571
   ports:
   - name: mcp
     port: 8000
