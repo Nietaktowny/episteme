@@ -6,6 +6,7 @@ running server. It is a scheduled job that fills a PostgreSQL database, which yo
 Version 0.3.0, deployed the same day, hands the schema to Atlas's Flyway; see [Migrations](#migrations).
 Version 0.4.0, deployed on 2026-12-03, adds [daily Anki answers](anki-daily-answers.md).
 Version 0.5.0, deployed the same day, adds the [bronze layer](bronze.md).
+Version 0.6.0, deployed on 2026-12-04, adds Anki card text to bronze.
 
 ## What the jobs do
 
@@ -155,6 +156,14 @@ its 256 MiB memory limit: the database container was OOM-killed at 22:59:48 Wars
 scheduled 23:07 `sync` on 0.5.0 then succeeded, adding 50 Anki records and no vault records. After it, WAL archiving
 had one successful and no failed attempts since the restart. Keep ad-hoc queries over bronze small, and design
 silver builds to fit this limit.
+
+**Card text in bronze (0.6.0).** Deployed on 2026-12-04 (atlas-apps `a5f19e6`, image digest `sha256:52ae6c27...`); no
+migration was needed. A `sync` run by hand at 08:19 Warsaw time added 14,751 changed note records, 69 changed note
+type records and 14,750 texts; the next one added none. Bronze texts grew from 2 MB to 10 MB, records from 119 MB to
+125 MB and the database from 238 MB to 253 MB. The job's memory peaked at 214 MiB of 512 MiB, as before. A job
+compared the fields of all 14,751 notes in the collection with bronze: all identical. The database container was not
+restarted. Its cgroup had reached the 256 MiB limit and reclaimed page cache, with no OOM kill since the restart of
+the day before. A scheduled run on 0.6.0, a later card edit and the next backup were not checked.
 
 ## Not yet verified
 
