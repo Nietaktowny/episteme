@@ -3,7 +3,8 @@
 Gold holds the metrics, and is what consumers read. It is PostgreSQL only, in the schema `gold`, and consists of views
 over [silver](silver.md), so a changed rule needs a migration and no reload. See the
 [data architecture](data-architecture.md#gold-decided). Begun with migration V25; V26 added the metrics beyond the
-daily answers, V27 the [reader](#access) and V28 subjects and the splits. What is still to come is in
+daily answers, V27 the [reader](#access), V28 subjects and the splits,
+V29 the knowledge flow of the vault and V30 the growth of Anki areas. What is still to come is in
 [Learning and productivity metrics](metrics.md).
 
 | View | One row per | Holds |
@@ -13,6 +14,8 @@ daily answers, V27 the [reader](#access) and V28 subjects and the splits. What i
 | `gold.metric_exclusion` | metric that leaves items out | why, and how many now |
 | `gold.source_freshness` | source | publication and observation time of the data, its age, the last attempt, ingestions waiting and open findings |
 | `gold.anki_day`, `gold.anki_created_day`, `gold.vault_dated_day`, `gold.vault_observed_day` | covered day | calendar labels and coverage |
+| `gold.anki_observed_day` | day from the first to the latest copy of the collection | calendar labels and coverage |
+| `gold.metric_stock` | metric with stocks | which of its measures are stocks |
 | a view per [metric](#metrics) | day, and the metric's dimensions | measures, coverage, calendar labels and the metric's name and version |
 
 `freshness` is `recent` if the latest data in silver was observed within two hours, else `stale`; `missing` if there is
@@ -32,6 +35,11 @@ measures can be added over days and over its dimensions. A ratio is divided only
 | `anki.study_days.daily` 1 | `anki_study_days_daily` | `study_days`, `days`; ratio `share_of_days` | none |
 | `anki.cards_started.daily` 2 | `anki_cards_started_split_daily` | `cards_started` | Anki splits |
 | `anki.cards_created.daily` 1 | `anki_cards_created_daily` | `cards_created` | Anki splits |
+| `anki.cards_removed.daily` 1 | `anki_cards_removed_daily` | `cards_removed` | Anki splits |
+| `anki.cards_moved.daily` 1 | `anki_cards_moved_daily` | `cards_moved` | `changed_label`, and `from_` and `to_` of subject group, subject, topic and deck |
+| `anki.notes_edited.daily` 1 | `anki_notes_edited_daily` | `notes_edited`, `notes_retagged` | subject group, subject, topic, origin |
+| `anki.collection_size.daily` 1 | `anki_collection_size_daily` | `cards` (stock), `cards_added`, `cards_removed`, `cards_moved_in`, `cards_moved_out` | Anki splits without origin |
+| `vault.ankification_waiting.daily` 1 | `vault_ankification_waiting_daily` | `waiting_notes`, `waiting_days`, `with_creation_date` (all stocks); ratio `mean_days_waiting` | Vault splits |
 | `vault.notes_created.daily` 2 | `vault_notes_created_split_daily` | `notes_created`, `dated_by_vault`, `dated_by_observation` | `note_type_label`, Vault splits |
 | `vault.sources_consumed.daily` 1 | `vault_sources_consumed_daily` | `sources_consumed` | `kind_label`, Vault splits |
 | `vault.ankified.daily` 1 | `vault_ankified_daily` | `notes_ankified`, `days_to_ankify`, `with_creation_date`; ratio `mean_days_to_ankify` | Vault splits |
@@ -54,6 +62,16 @@ The exact filters and coverage rules are in `gold.metric`.
   `topic_label`, as is. A note's subject is its `domain`; sources have none. A note with several topics is split equally.
 - **Stocks** (`gold.metric_stock`) say how much there was at the end of a day. Add them over dimensions, never over
   days: over a period, take its last covered day, as the EpistemeMCP does.
+- **Changes of the collection** (added, removed, moved, edited, size) are known only from Episteme's first copy of it,
+  by the day Episteme saw them. Several changes between two copies show as one. They are grouped **as was**: by the deck
+  and tags the card had then.
+- **Moves** are changes of a card's home deck or of its note's `domain::` or `topic::` tags. They are neither added nor
+  removed. Renaming a deck and filtered decks are not moves. A card deleted and created again is one removed and one
+  added.
+- **Collection size** on a day is the day before, plus added and moved in, less removed and moved out. In a coarser
+  split a move within one value appears on both sides.
+- **Waiting** Evergreen notes are written ones without an `ankified_date`; their age counts from `created`, where
+  stated.
 - **Empty files** are not notes yet: they do not count as created. Empty Evergreen files are the knowledge gaps.
 - **Ankifying** is what `ankified_date` states. Only the latest date of a note is known from before the first
   observation. A change of text after it is seen only from the first observation.
@@ -88,6 +106,11 @@ Measured on 2026-12-04 on a copy of the local vault, in a PostgreSQL limited to 
 ankified (42) equalled a separate count of the files by month, once two flaws of that count were corrected; 73 open
 gaps and 127 written Evergreen notes matched too.
 
+Measured on 2026-12-04, with V30, on copies of the local collection and vault in a PostgreSQL limited to 512 MiB, with
+50 cards deleted, 300 moved and 200 notes edited or retagged in the copy: the metrics gave those figures, and the
+18,464 cards held equalled a direct count. Reading all of the collection size or of the moved cards took under 0.7 s,
+`knowledge_to_cards` 2.9 s and focus 3.1 s, and no process was killed.
+
 ## Focus
 
 `learning.focus` version 2, the function `gold.focus(last_day, window_days, level)`, gives each subject group's,
@@ -102,6 +125,19 @@ resting on fewer than 30 answers or cards in both windows.
 
 ```sql
 SELECT * FROM gold.focus(DATE '2026-11-30', 90, 'subject') WHERE signal = 'study_time';
+```
+
+## Knowledge beside cards
+
+`learning.knowledge_to_cards` version 1, the function `gold.knowledge_to_cards(last_day, window_days, level)`, puts
+three signals of [focus](#focus) side by side for each subject group or subject: Evergreen notes created, Evergreen
+notes ankified and Anki cards created in the window, each with its share. `share_difference_points` is the share of
+notes created less the share of cards created, in percentage points: positive where more of the writing than of the
+cards went to the subject. Levels are `group` and `subject` only, since Evergreen notes state no topics. A particular
+note cannot be linked to its cards. `small_sample` marks fewer than 30 notes or cards.
+
+```sql
+SELECT * FROM gold.knowledge_to_cards(NULL, 90, 'subject');
 ```
 
 ## Daily Anki answers, version 2
@@ -144,11 +180,18 @@ coverage, before and after a rebuild of silver (see [Atlas](atlas.md)).
 
 ## Access
 
-The [EpistemeMCP](mcp.md) reads through its own user, `app_episteme_mcp_main`. Atlas creates it from the `restricted`
-database access of the `episteme-mcp` app: it may connect to the database and holds no memberships.
-`gold.grant_readers()` gives it `USAGE` on `gold` and `SELECT` on its relations, also those added later. V27 calls the
-function, and so does every Atlas `sync`, which covers a user created after the migration. The user has no grant on
-bronze, silver or the older tables; gold views run with their owner's rights.
+Gold has two readers, both Atlas users with `restricted` database access, which may connect to the database and hold no
+memberships:
+
+| User | Reader |
+|---|---|
+| `app_episteme_mcp_main` | the [EpistemeMCP](mcp.md); created by Atlas for the `episteme-mcp` app |
+| `powerbi` | Power BI; added in the Atlas console as an external user of database `main` |
+
+`gold.grant_readers()` gives each of them that exists `USAGE` on `gold` and `SELECT` on its relations, also those added
+later. V27 and V30 call the function, and so does every Atlas `sync`, which covers a user created after the migration.
+The readers have no grant on bronze, silver or the older tables; gold views run with their owner's rights. Another
+reader needs its name in the function, in a new migration: a restricted user otherwise connects and sees nothing.
 
 Measured on 2026-12-04, with V28, on a copy of a local Anki collection and vault in a PostgreSQL limited to 512 MiB:
 reading all of an Anki metric took 0.3 to 1.9 s, focus 1.6 to 1.8 s, and no process was killed. 224,445 answers added

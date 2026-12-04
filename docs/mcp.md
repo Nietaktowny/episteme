@@ -14,10 +14,12 @@ ObsidianMCP and AnkiMCP remain the tools.
 | `query_metric` | the measures of a metric added up by day, week, month, year or in total, optionally split and filtered by dimensions |
 | `dimension_values` | the values a dimension takes in a range |
 | `focus` | shares of Anki study time, cards started and cards created, and of vault Evergreen notes created and ankified or sources consumed, by subject group, subject or topic in a window of days, against the window before ([gold](gold.md#focus)) |
+| `knowledge_to_cards` | by subject or group in a window: Evergreen notes created and ankified beside Anki cards created, with their shares ([gold](gold.md#knowledge-beside-cards)) |
 
 `query_metric` returns, with the rows, the metric's version, time basis and coverage rule, the source's freshness, what
 the metric leaves out, and per period the number of covered and partial days. Ratios are divided after adding up; over
-nothing they are empty, and a ratio over too few items is named in the row's `small_sample`. A period without covered days has no row. Without `from_day` the range is the year before
+nothing they are empty, and a ratio over too few items is named in the row's `small_sample`. A period without covered days has no row. A stock, a measure that says how much
+there was, is not added over days: a period shows its last covered day. Without `from_day` the range is the year before
 `to_day`.
 
 Limits: 500 rows per answer, 15 s per statement, two questions at a time. A question that cannot be asked, such as an

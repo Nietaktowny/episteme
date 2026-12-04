@@ -319,11 +319,98 @@ def test_knowledge_flow_of_the_vault(database):
     assert everything() == before
 
 
+def amounts(database, relation, measures, *columns, where="true"):
+    listed = "".join(f"{c}, " for c in columns)
+    group = f" GROUP BY {', '.join(columns)}" if columns else ""
+    found = {}
+    for row in rows(database, f"""SELECT {listed}{', '.join(f'sum({m}) AS {m}' for m in measures)}
+            FROM gold.{relation} WHERE {where}{group}"""):
+        values = tuple(round(float(row[m] or 0), 6) for m in measures)
+        if any(values):
+            found[tuple(str(row[c]) for c in columns)] = values
+    return found
+
+
+FLOW = ("cards", "cards_added", "cards_removed", "cards_moved_in", "cards_moved_out")
+
+
+def test_anki_cards_are_added_removed_and_moved(database, collection):
+    real_card_ids(collection)
+    cards = dict(rows_of(collection, "SELECT id, nid FROM cards ORDER BY id"))
+    ids = list(cards)
+    decks = dict(rows_of(collection, "SELECT id, did FROM cards"))
+    for nid in set(cards.values()):
+        tag(collection, nid, "")
+    first_note = cards[ids[0]]
+    tag(collection, first_note, "domain::statistics vocab")
+    take(database, collection, FIRST)  # 16 March
+    held = len(ids)
+    start = amounts(database, "anki_collection_size_daily", FLOW, "day")
+    assert start == {("2023-03-16",): (held, 0, 0, 0, 0)}  # what was there is not activity
+
+    siblings = sum(nid == first_note for nid in cards.values())
+    other = next(i for i in ids if cards[i] != first_note)
+    gone = next(i for i in reversed(ids) if cards[i] not in (first_note, cards[other]))
+    new_deck = next(d for d in decks.values() if d != decks[other])
+    added = local_ms(2023, 3, 17, 9)
+    tag(collection, first_note, "domain::history vocab")  # its cards change subject
+    edit(collection,
+         f"UPDATE cards SET did = {new_deck}, odid = 0, mod = mod + 1 WHERE id = {other}",
+         f"DELETE FROM cards WHERE id = {gone}",
+         f"""INSERT INTO cards SELECT {added}, nid, did, 7, mod, usn, type, queue, due, ivl, factor, reps, lapses, left,
+             odue, odid, flags, data FROM cards WHERE id = {other}""",
+         f"UPDATE notes SET flds = flds || ' more', mod = mod + 1 WHERE id = {cards[other]}")
+    take(database, collection, FIRST + timedelta(days=1))
+    take(database, collection, FIRST + timedelta(days=3))  # nothing changed: the size carries over
+
+    size = amounts(database, "anki_collection_size_daily", FLOW, "day")
+    assert size["2023-03-17",] == (held, 1, 1, siblings + 1, siblings + 1)
+    assert size["2023-03-18",] == size["2023-03-19",] == (held, 0, 0, 0, 0)
+    by_subject = amounts(database, "anki_collection_size_daily", ("cards",), "day", "subject_label")
+    assert by_subject["2023-03-16", "Statistics"] == (siblings,) and by_subject["2023-03-17", "History"] == (siblings,)
+    assert ("2023-03-17", "Statistics") not in by_subject
+    # Held is what was held, plus what came, less what went, in every split.
+    for split in ("subject_label", "deck_label"):
+        each = amounts(database, "anki_collection_size_daily", FLOW, "day", split)
+        before = {v: n for (d, v), n in each.items() if d == "2023-03-16"}
+        for (day, value), (now, plus, minus, into, out) in each.items():
+            if day == "2023-03-17":
+                assert now == pytest.approx(before.get(value, (0,))[0] + plus + into - minus - out)
+
+    moved = amounts(database, "anki_cards_moved_daily", ("cards_moved",), "changed_label")
+    assert moved == {("Subject or topic",): (siblings,), ("Deck",): (1,)}
+    assert amounts(database, "anki_cards_moved_daily", ("cards_moved",), "from_subject_label", "to_subject_label",
+                   where="changed_label = 'Subject or topic'") == {("Statistics", "History"): (siblings,)}
+    assert amounts(database, "anki_cards_removed_daily", ("cards_removed",), "day") == {("2023-03-17",): (1,)}
+    edited = amounts(database, "anki_notes_edited_daily", ("notes_edited", "notes_retagged"), "day")
+    assert edited == {("2023-03-17",): (1, 1)}
+
+    names = ("anki_collection_size_daily", "anki_cards_moved_daily", "anki_cards_removed_daily", "anki_notes_edited_daily")
+    before = [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names]
+    silver.rebuild(database.engine)
+    assert [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names] == before
+
+
+def test_knowledge_beside_cards_and_what_waits(database, collection):
+    real_card_ids(collection)
+    take(database, collection, FIRST)
+    take_vault(database, knowledge_vault())  # 2 November
+    waiting = amounts(database, "vault_ankification_waiting_daily", ("waiting_notes", "waiting_days"), "day", "subject_label")
+    assert waiting == {("2026-11-02", "Electronics"): (1, 28)}
+    found = {row["value_label"]: row for row in rows(
+        database, "SELECT * FROM gold.knowledge_to_cards(DATE '2026-11-02', 3660, 'subject')")}
+    assert float(found["Data engineering"]["evergreen_created"]) == 1
+    assert float(found["Electronics"]["evergreen_created_share"]) == 0.5
+    assert found["Electronics"]["evergreen_ankified_share"] == 0 and found["Electronics"]["small_sample"]
+    assert sum(row["cards_created"] for row in found.values()) > 0 and float(found["Unknown"]["cards_created_share"]) > 0
+    assert float(found["Electronics"]["share_difference_points"]) == 50
+
+
 def test_every_metric_can_be_queried_by_its_definition(database, collection):
     take(database, collection, FIRST)
     take_vault(database, VAULT)
     definitions = rows(database, "SELECT * FROM gold.metric JOIN gold.metric_query USING (metric_code, metric_version)")
-    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 14
+    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 19
     for metric in definitions:
         columns = {row["column_name"] for row in rows(
             database, """SELECT column_name FROM information_schema.columns
