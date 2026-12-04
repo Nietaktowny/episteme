@@ -57,7 +57,7 @@ def test_ingestions_become_facts_once_and_a_release_replaces_its_row(database):
 def test_the_static_dimensions_are_complete_and_labelled(database):
     tables = [row["t"] for row in database.engine.fetch_all(
         "SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'silver' AND table_name LIKE 'dim\\_%'")]
-    assert len(tables) == 15
+    assert len(tables) == 20
     for table in tables:
         name = table.removeprefix("dim_")
         if name == "probe":
@@ -121,11 +121,13 @@ def test_the_sync_job_loads_silver_and_survives_its_failure(atlas_job, monkeypat
     assert atlas_job("sync") == 0
     with atlas_job.database() as database:
         assert len(facts(database)) == 2
-        assert database.engine.fetch_one("SELECT count(*) AS n FROM silver.load_step")["n"] == 0  # Anki is off
+        steps = "SELECT count(*) AS n FROM silver.load_step WHERE subject = $subject"
+        assert database.engine.fetch_one(steps, {"subject": "anki"})["n"] == 0  # Anki is off
+        assert database.engine.fetch_one(steps, {"subject": "obsidian"})["n"] == 1
     monkeypatch.setenv("ATLAS_SILVER_ANKI", "on")
     assert atlas_job("sync") == 0
     with atlas_job.database() as database:
-        assert database.engine.fetch_one("SELECT count(*) AS n FROM silver.load_step")["n"] == 2
+        assert database.engine.fetch_one(steps, {"subject": "anki"})["n"] == 2
 
     def broken(engine, anki):
         raise RuntimeError("no silver")

@@ -1,11 +1,11 @@
 # Silver layer
 
 The second layer of the [data architecture](data-architecture.md): validated data modelled for analysis, built from
-[bronze](bronze.md) only. PostgreSQL, schema `silver`, migrations V21 and V22. The hourly Atlas `sync` loads it after bronze;
+[bronze](bronze.md) only. PostgreSQL, schema `silver`, migrations V21 to V23. The hourly Atlas `sync` loads it after bronze;
 if that fails, silver stays as it was and the job fails.
 
-So far it holds the contracts, the static dimensions, the fact of the ingestions, the table of rejected values and
-[Anki](#anki). Vault notes and tasks come next.
+It holds the contracts, the static dimensions, the fact of the ingestions, the table of rejected values,
+[Anki](#anki) and [the vault](#the-vault).
 
 ## Static dimensions
 
@@ -33,7 +33,7 @@ Each has a surrogate key `<name>_sk`, a `<name>_label`, a `<name>_description` a
 and record counts. `records_seen` is empty if the input was not compared, because it was unchanged or failed.
 Releasing a quarantined ingestion soft-deletes its row and adds a new one.
 
-`reject` is for values silver cannot take as they are, with a reason. Nothing writes to it yet.
+`reject` holds values silver cannot take as they are, with a reason. The vault's [findings](#findings) are there.
 
 ## Anki
 
@@ -77,6 +77,71 @@ Reproduced afterwards with 210 MiB, half a CPU and no autovacuum: the review loa
 compiled by PostgreSQL's JIT. With `jit` off for the load, the same replay of an early and a later input finished
 without a kill. At 195 MiB it already failed in the first bronze load, so the margin was small. On Atlas the database
 now has 512 MiB.
+
+## The vault
+
+| Table | One row per | Notes |
+|---|---|---|
+| `dim_note` | version of a note | path, title, folder, type, status, kind, lane, domain, topics, links, source properties and dates |
+| `dim_task` | version of a task with an id | text, note, priority, recurrence, creation date |
+| `dim_lane` | version of a lane | whether a note in `20_Lanes` defines it, and which |
+| `dim_domain`, `dim_topic` | cleaned value | |
+| `bridge_note_topic` | topic of a note version | |
+| `bridge_note_link` | link of a note version | target as written, whether embedded, and the note it leads to |
+| `fact_note_state` | observed change of a note's file | size, lines, words, links, whether text or properties changed |
+| `fact_task_change` | observed change of a task | status and the six task dates |
+| `value_alias` | other spelling of a value | seeded with the known typo and one topic |
+
+- **Versions.** A note gets a new version when something the dimension states changes: path, properties, topics, links
+  or label. A text edit alone is only a fact. A change of the file's time alone is nothing.
+- **Type.** The type a note writes; else the type its folder implies; templates are `template` whatever they write.
+  The folder rules are Episteme's defaults, not the job's settings.
+- **Renames.** The same note under a new path when exactly one removed and one added note of an ingestion have
+  identical files. Empty files do not count. A note moved **and** edited between two publications, such as a project
+  closed and archived within the hour, is one removed and one new note.
+- **Lanes.** `lane` and `area` are one concept, following the vault's `Properties` note: `lane` is canonical, as a link
+  to a lane note. `lane_text` and `area_text` keep what the note says; `lane_key` is the cleaned value. A lane
+  without a note in `20_Lanes` still gets a member, marked as not defined.
+- **Links.** Found in text and properties, outside code. A link leads to a note by path or, nearest folder first, by
+  name; `-1` if it leads to none, `-2` for other files. Current versions follow the vault: a target that appears or
+  moves replaces the row. Rows of earlier versions keep what they led to.
+- **Tasks.** Only tasks with an id. The label is the task's text; equal texts get the creation date, else the id.
+- **Baseline.** The facts of the first load describe what was already there.
+- **Rejected statuses and kinds** that are one word, such as `closed`, are kept as said and flagged. Anything else,
+  such as a template's list of choices, is Unknown.
+
+### Findings
+
+A finding is a live row of `reject` for a note (by path) or a task (by id). It disappears, soft-deleted, when the
+vault is fixed. `rejected_value` holds what the note says.
+
+| `reason_code` | Meaning |
+|---|---|
+| `unreadable_properties`, `not_utf8` | The note could not be read as written |
+| `deprecated_property` | `area` is used |
+| `conflicting_values` | `lane` and `area` name different lanes; `lane` wins |
+| `unknown_lane` | No note in `20_Lanes` defines the lane |
+| `misspelled_value` | A spelling listed in `value_alias` |
+| `not_canonical_form` | A lane not written as a link, or a domain or topic not in `lowercase_snake_case` |
+| `invalid_value`, `invalid_date` | A status, kind, year or date the property does not allow |
+| `duplicate_task_id` | Two tasks share an id |
+
+Templates are not checked, apart from whether their properties can be read. Archived notes are checked: join
+`dim_note.is_archived` to leave them out, since the vault does not migrate history.
+
+```sql
+SELECT n.note_path, r.field, r.reason, r.rejected_value
+FROM silver.reject r JOIN silver.note_current n ON n.note_path = r.natural_key
+WHERE NOT r.is_deleted AND r.entity = 'note' AND NOT n.is_archived AND NOT n.is_template;
+```
+
+A new alias is a row in `value_alias`, added by a migration. It applies to notes read after it; the rebuild command,
+not yet written, will apply it to all.
+
+On a copy of the real vault on 2026-12-04 (935 notes, 31 tasks, 22 ingestions) the load took 2 s on a PostgreSQL
+limited to 256 MiB and added about 2 MB, with 192 findings: 122 in archived notes or templates, 66 about the spelling
+of topics in other notes, and 4 active projects whose lane is not written as a link. The vault had not changed since bronze began, so changes, renames and deletions are covered by
+tests only. Not yet run on Atlas.
 
 ## Contracts
 

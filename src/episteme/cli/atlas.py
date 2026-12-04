@@ -312,8 +312,8 @@ def _silver(engine, anki: bool) -> bool:
     except Exception:
         logger.exception("Silver was not loaded.")
         return False
-    logger.info("Silver: %d ingestion(s) added, %d replaced, %d of Anki applied.", loaded.added, loaded.replaced,
-                loaded.anki)
+    logger.info("Silver: %d ingestion(s) added, %d replaced, %d of the vault and %d of Anki applied.", loaded.added,
+                loaded.replaced, loaded.vault, loaded.anki)
     return True
 
 
