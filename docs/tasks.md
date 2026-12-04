@@ -38,6 +38,11 @@ that is not valid, such as `📅 soon` or `📅 2026-13-45`, is left in the text
 `to_markdown` writes the fields in the order the plugin does; it always uses `-` as the bullet. An id
 that is not valid (letters, digits, `_` and `-`), such as `🆔 two words`, is left in the text too.
 
+The Task Archiver plugin, as this vault configures it, writes
+`🔒 [[day]] 🕸️ headings` after the metadata of a task it moves. That suffix is set aside before the metadata is read,
+kept in `Task.archive_suffix` and written back unchanged. Until 0.12.1 it hid the id and the dates, so most archived
+tasks were not seen.
+
 ## What counts as a task
 
 **In this PKM a task has an id.** A checkbox without a 🆔 written in its note is just a checkbox, not a task.

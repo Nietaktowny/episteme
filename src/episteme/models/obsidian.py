@@ -779,6 +779,8 @@ _DATE_EMOJI = {
 }
 _TEXT_EMOJI = {"recurring": "🔁", "on_completion": "🏁", "id": "🆔", "depends_on": "⛔"}
 _ID = re.compile(r"[\w-]+")
+# What the Task Archiver plugin appends when it moves a finished task: the day, and the headings it was under.
+_ARCHIVE_SUFFIX = re.compile(r"\s*🔒\ufe0f?\s*\[\[[^\]]*\]\](?:\s*🕸.*)?$")
 _TASK_LINE = re.compile(r"^(?P<indent>\s*)[-*+]\s+\[(?P<status>.)\]\s?(?P<text>.*)$")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -916,6 +918,10 @@ class Task(BaseModel):
     done_date: datetime | None = Field(default=None, description="Completion date of the task (✅), if any")
     on_completion: str | None = Field(default=None, description="Action on completion (🏁), if any")
     depends_on: str | None = Field(default=None, description="Comma-separated ids of tasks this one depends on (⛔)")
+    archive_suffix: str | None = Field(
+        default=None,
+        description="What the Task Archiver plugin wrote after the task (🔒 [[day]] 🕸️ headings), kept as it is",
+    )
     id_saved: bool = Field(
         default=False,
         description="Whether the id is written in the note (the line has a 🆔). A task read without one has a "
@@ -944,6 +950,7 @@ class Task(BaseModel):
         The checkbox symbol gives the state: ``x``/``X`` done, ``-`` cancelled, ``/`` in progress,
         ``~`` non-task; any other (custom) symbol is a to-do whose symbol is kept in ``status_symbol``.
         Metadata is read from the end of the line, so emoji inside the description are left alone.
+        What the Task Archiver plugin appends after the metadata is set aside and kept in ``archive_suffix``.
 
         Args:
             line: A single line of a note.
@@ -954,7 +961,9 @@ class Task(BaseModel):
         Returns:
             The task, or ``None`` when the line is not a markdown task.
         """
-        match = _TASK_LINE.match(line.rstrip())
+        line_body = line.rstrip()
+        archived = _ARCHIVE_SUFFIX.search(line_body)
+        match = _TASK_LINE.match(line_body[:archived.start()] if archived else line_body)
         if match is None:
             return None
         status = match["status"]
@@ -990,6 +999,8 @@ class Task(BaseModel):
         # What the line does not say stays unset (None), instead of getting the defaults of a new task.
         # The id is the exception: it is always filled, and written when the task is saved.
         fields = {"created": None, "priority": None, **fields}
+        if archived:
+            fields["archive_suffix"] = archived.group().strip()
         return cls(
             id_saved="id" in fields,
             note_path=PurePosixPath(note_path),
@@ -1198,4 +1209,6 @@ class Task(BaseModel):
         for field, emoji in _DATE_EMOJI.items():  # created, start, scheduled, due, done, cancelled
             if (value := getattr(self, field)) is not None:
                 parts.append(f"{emoji} {value:%Y-%m-%d}")
+        if self.archive_suffix:
+            parts.append(self.archive_suffix)
         return " ".join(parts)

@@ -4,7 +4,7 @@ Gold holds the metrics, and is what consumers read. It is PostgreSQL only, in th
 over [silver](silver.md), so a changed rule needs a migration and no reload. See the
 [data architecture](data-architecture.md#gold-decided). Begun with migration V25; V26 added the metrics beyond the
 daily answers, V27 the [reader](#access) and V28 subjects and the splits. What is still to come is in
-[Learning metrics](metrics.md).
+[Learning and productivity metrics](metrics.md).
 
 | View | One row per | Holds |
 |---|---|---|
