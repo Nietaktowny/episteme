@@ -52,6 +52,8 @@ def pending(engine: PostgresEngine) -> list[int]:
 
 def load_ingestion(engine: PostgresEngine, ingestion: int) -> None:
     """Apply one ingestion. Call it inside a transaction, for the ingestions in order."""
+    # Compiling these long statements costs more memory than a small database has, and saves nothing.
+    engine.execute("SET LOCAL jit = off")
     at = engine.fetch_one("SELECT observed_at FROM bronze.ingestion WHERE ingestion_id = $id", {"id": ingestion})
     changed = {row["entity"] for row in engine.fetch_all(
         "SELECT DISTINCT entity FROM bronze.record WHERE ingestion_id = $id", {"id": ingestion})}
