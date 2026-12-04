@@ -588,3 +588,23 @@ class TestEditingHelpersChain:
     def test_chained_edits_are_all_applied(self):
         task = new_task().set_priority("high").set_due(year=2026, month=12, day=1).complete("2026-12-02")
         assert task.to_markdown() == "- [x] t 🆔 a1 ⏫ 📅 2026-12-01 ✅ 2026-12-02"
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    ["🔒 [[2026-05-08]] 🕸️ 10_Projects/Plan.md > Tasks", "🔒\ufe0f [[2026-05-08]] 🕸 Log ✅ done 📅 x", "🔒 [[2026-05-08]]"],
+)
+def test_task_moved_by_the_archiver_keeps_its_metadata(suffix):
+    line = f"- [x] Ship it 🆔 abc123 ⏫ ➕ 2026-05-01 📅 2026-05-03 ✅ 2026-05-02 {suffix}"
+    task = Task.from_markdown(line, "a.md")
+    assert (task.content, task.id, task.id_saved) == ("Ship it", "abc123", True)
+    assert [f"{day:%Y-%m-%d}" for day in (task.created, task.due_date, task.done_date)] == [
+        "2026-05-01", "2026-05-03", "2026-05-02"]
+    assert task.archive_suffix == suffix
+    assert task.to_markdown().endswith(suffix)
+    assert Task.from_markdown(task.to_markdown(), "a.md").done_date == task.done_date
+
+
+def test_lock_emoji_in_a_description_is_not_an_archive_suffix():
+    task = Task.from_markdown("- [ ] Fix 🔒 [[Door]] handle 🆔 abc123 ➕ 2026-05-01", "a.md")
+    assert (task.content, task.id, task.archive_suffix) == ("Fix 🔒 [[Door]] handle", "abc123", None)

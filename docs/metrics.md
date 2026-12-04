@@ -1,10 +1,13 @@
-# Learning metrics
+# Learning and productivity metrics
 
-Accepted by the owner on 2026-12-04. This page says which metrics Episteme is to have, by which rules, and in which
-order they are built. What exists today, with its exact definition, is in `gold.metric` and [Gold](gold.md).
+Accepted by the owner on 2026-12-04; productivity and health were added and the order changed later that day. This
+page says which metrics Episteme is to have, by which rules, and in which order they are built. What exists today, with its exact definition, is in `gold.metric` and [Gold](gold.md).
 
 ## Rules
 
+- **Episteme collects and measures; it does not judge.** It has no targets, warnings, severities or limits that call
+  a value good or bad. It records what happened and how long, how many or how often; the owner or another system
+  decides what that means.
 - **Subjects.** Anki and the vault use one vocabulary, a rule kept in the vault. Episteme takes values as written:
   it does not translate or alias them. `domain::` and `topic::` tags give an Anki note its subjects and topics, `domain`
   a note of the vault, `topics` a source. Sources have no subject.
@@ -40,8 +43,35 @@ Vault metrics split by note type, folder, lane and archived, plus subject or top
 | `vault.knowledge_gaps` | empty Evergreen placeholders open, added, filled | first load | 2 |
 | `vault.ankification` | share of Evergreen notes ankified, those changed since, days from creation to the latest ankifying | shares over time from the first load | 2 |
 | `vault.notes_written` | days on which a note changed | first load | 4 |
-| `vault.projects` | active, started, done and abandoned, by lane | stated dates | 4 |
-| `vault.tasks_completed` | completed tasks that have an id | stated dates | 4 |
+| `vault.projects` | projects active, paused, started, done and abandoned, by lane; days from start to close; ticked boxes of the definition of done | stated dates; pauses from the first load | 4 |
+| `vault.project_updates` | dated log entries of a project and the days between them; other changes of its text separately | log headings; other changes from the first load | 4 |
+| `vault.tasks_created` | tasks with an id created; days with a new task and the gaps between them | stated dates | 4 |
+| `vault.tasks_completed` | completed tasks that have an id; share done by the due date, days late | stated dates | 4 |
+| `vault.tasks_overdue` | open tasks past their due date on a day | stated dates; moved due dates from the first load | 4 |
+| `vault.daily_notes` | days with a daily note, days with own text under Thoughts (not empty or the placeholder), words, gaps | every daily note, archived too | 5 |
+| `vault.reviews` | weekly reviews, the days and daily notes each covers, days since and between them, whether "My review" is filled in | ranges where a review states them, else its date | 5 |
+
+Task counts say nothing about the size of the work and are context for the rhythm and the due dates.
+
+## Vault and Anki health
+
+The logic of the old [health rules](events.md#health-rules) is kept, as facts: what was found, since when, until when.
+Severities, escalation and alerts are not carried over, and a rule with an age limit becomes the age itself (how long
+an Evergreen has gone without ankifying, how long a project has been untouched or paused). History starts at the first
+load.
+
+| Old rules | In the new layers |
+|---|---|
+| R1–R19 (properties), S2, S3, S5 (duplicate, untyped, empty) | findings |
+| K1–K3, D1, D2, D4–D6, T1 | measured ages, gaps and overdue tasks; K2 by observed changes of the text |
+| D3, K4 | the gaps of `vault.daily_notes` and `anki.study_days` |
+| T2 (duplicate task id) | a finding; silver already sees it |
+| S4 (type and folder disagree) | waits for the folder mapping |
+| Y1–Y4 (sync and check runs) | data status, not vault health |
+| E1–E5 (questions of the log) | not rules; the history answers them |
+
+For Anki the old rules have almost nothing. To be added: notes without a `domain::` tag, empty fields, duplicate
+fronts, repeatedly failed cards, and how long new and suspended cards have waited.
 
 `anki.deck_activity` is replaced by the deck splits.
 
@@ -49,11 +79,16 @@ Vault metrics split by note type, folder, lane and archived, plus subject or top
 
 | Step | Delivers | Accepted when |
 |---|---|---|
-| 1. Subjects and focus | subject dimension; Anki splits, ratings, study days, cards created; focus from Anki signals | totals equal those before, and months the owner remembers look right |
+| 1. Subjects and focus (done) | subject dimension; Anki splits, ratings, study days, cards created; focus from Anki signals | totals equal those before, and months the owner remembers look right |
 | 2. Knowledge flow | notes created redefined, sources, gaps, ankification; vault signals in focus | counts match hand checks in the vault |
 | 3. Knowledge held | cards held, backlog | today's figures reconcile with Anki, differences explained |
-| 4. Execution | projects; splits of tasks and notes written | project counts match the vault |
-| 5. Afterwards | documentation search and site for the EpistemeMCP, then [Anki freshness](anki-production-readiness.md#minimal-ankicollection-publisher-proposal) | |
+| 4. Projects and tasks | projects, project updates, tasks; splits of notes written | monthly counts match the vault |
+| 5. Daily notes and reviews | daily notes, weekly reviews | empty and written days match sampled notes |
+| 6. Vault and Anki health | findings and ages, with history | the same findings as the old rules, differences explained |
+| 7. Afterwards | documentation search and site for the EpistemeMCP, then [Anki freshness](anki-production-readiness.md#minimal-ankicollection-publisher-proposal) | |
+
+Before step 2, 0.12.1 made Episteme read the tasks moved by the Task Archiver plugin (see [Tasks](tasks.md#parsing-and-writing)).
+On a copy of the vault it read 310 tasks instead of about 30, and completed tasks by month matched the vault.
 
 ## What stays incomplete
 
@@ -62,3 +97,5 @@ Vault metrics split by note type, folder, lane and archived, plus subject or top
 - Evergreen notes have no topics.
 - A particular note cannot be linked to the cards made from it.
 - Work that leaves no trace in Anki or the vault does not show.
+- Checkboxes without an id are not tasks.
+- The 27 archived projects marked `closed` were changed to `done` on 2026-12-04; they state no closing date.

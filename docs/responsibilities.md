@@ -52,4 +52,4 @@ Removing any of them is a separate change.
 4. Evidence of upstream freshness for the Anki copy ([proposal](anki-production-readiness.md#minimal-ankicollection-publisher-proposal)).
 5. Read-only access through an EpistemeMCP, then Power BI on the same gold metrics.
 
-Which metrics answer these, and in which order they are built, is in [Learning metrics](metrics.md).
+Which metrics answer these, and in which order they are built, is in [Learning and productivity metrics](metrics.md).
