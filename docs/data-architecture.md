@@ -159,7 +159,8 @@ First model:
   of one note; labels that still collide get the creation date.
 - **Task label:** the task's text.
 - **Renames:** a note is the same note under a new path when exactly one removed and one added note of an ingestion
-  have identical content. Otherwise they are two notes.
+  have identical content, or else (added 2026-12-04) the same file name and creation date. Otherwise they are two
+  notes.
 - **Area and lane** are one concept. A mismatch is an inconsistency of the vault that Episteme must catch and flag:
   silver keeps what each note says, offers one cleaned dimension, and records typos, spelling variants and
   conflicting keys as data quality findings. See [findings](silver.md#findings).

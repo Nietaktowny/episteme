@@ -97,8 +97,9 @@ now has 512 MiB.
 - **Type.** The type a note writes; else the type its folder implies; templates are `template` whatever they write.
   The folder rules are Episteme's defaults, not the job's settings.
 - **Renames.** The same note under a new path when exactly one removed and one added note of an ingestion have
-  identical files. Empty files do not count. A note moved **and** edited between two publications, such as a project
-  closed and archived within the hour, is one removed and one new note.
+  identical files (empty files do not count), or else the same file name and the same `created` date, as a project
+  closed and archived within the hour does. A note renamed **and** edited between two publications, or moved and
+  edited without a `created` date, is one removed and one new note.
 - **Lanes.** `lane` and `area` are one concept, following the vault's `Properties` note: `lane` is canonical, as a link
   to a lane note. `lane_text` and `area_text` keep what the note says; `lane_key` is the cleaned value. A lane
   without a note in `20_Lanes` still gets a member, marked as not defined.

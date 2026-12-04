@@ -166,6 +166,29 @@ def test_a_moved_note_keeps_its_key_when_its_content_does(database):
     assert (returned["note_key"], returned["is_deleted"]) == (key, False)
 
 
+def test_a_note_moved_and_edited_at_once_is_known_by_its_name_and_creation_date(database):
+    take(database, VAULT)
+    key = note(database, "10_Projects/Report.md")["note_key"]
+    closed = dict(VAULT)
+    closed["40_Archive/Report.md"] = closed.pop("10_Projects/Report.md").replace(
+        "status: active", "status: done\nclosed_date: 2026-11-03") + " Closed."
+    take(database, closed, 1)
+    moved = note(database, "40_Archive/Report.md")
+    assert (moved["note_key"], moved["status_label"]) == (key, "Done")
+    assert note_changes(database) == [("Report", "Renamed", True, True)]
+
+    # Another creation date, or two candidates: nothing says which note is which.
+    other = dict(closed)
+    other["10_Projects/Report.md"] = other.pop("40_Archive/Report.md").replace("2026-11-01", "2026-11-02")
+    take(database, other, 2)
+    assert sorted(kind for _, kind, _, _ in note_changes(database)) == ["Added", "Removed"]
+    twice = dict(other)
+    text = twice.pop("10_Projects/Report.md")
+    twice["a/Report.md"], twice["b/Report.md"] = text + "1", text + "2"
+    take(database, twice, 3)
+    assert sorted(kind for _, kind, _, _ in note_changes(database)) == ["Added", "Added", "Removed"]
+
+
 def test_two_identical_copies_are_not_a_rename(database):
     take(database, {"a/N.md": "same", "b/N.md": "same"})
     take(database, {"c/N.md": "same", "d/N.md": "same"}, 1)

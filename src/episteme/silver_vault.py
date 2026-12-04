@@ -481,7 +481,7 @@ class _Run:
         removed = {paths[r["natural_key"]]: live[paths[r["natural_key"]]]
                    for r in records if r["is_deleted"] and paths[r["natural_key"]] in live}
         written = {paths[r["natural_key"]]: r for r in records if not r["is_deleted"]}
-        renamed = self._renames(removed, {p: r for p, r in written.items() if p not in live}, previous)
+        renamed = self._renames(removed, {p: r for p, r in written.items() if p not in live}, previous, current)
         fresh = [p for p in written if p not in live and p not in renamed and p not in by_path]
         new_keys = dict(zip(fresh, self.keys("note", len(fresh))))
         keys = {path: renamed.get(path) or live.get(path) or by_path.get(path) or new_keys[path] for path in written}
@@ -518,20 +518,37 @@ class _Run:
         self._note_findings(list(paths.values()), parsed, desired)
 
     @staticmethod
-    def _renames(removed: Mapping[str, int], added: Mapping[str, dict], previous: Mapping[int, dict]) -> dict[str, int]:
-        """The new paths that are removed notes: exactly one removed and one added note have identical content.
+    def _renames(removed: Mapping[str, int], added: Mapping[str, dict], previous: Mapping[int, dict],
+                 current: Mapping[int, Mapping]) -> dict[str, int]:
+        """The new paths that are removed notes.
 
-        Empty files are all identical, so they say nothing.
+        First by content: exactly one removed and one added note have identical files. Empty files are all
+        identical, so they say nothing. Then, of those left, by identity: exactly one removed and one added note
+        have the same file name and state the same creation date, as a note moved and edited at once does.
         """
-        gone: dict[str, list[int]] = defaultdict(list)
+        def matched(gone: Mapping[Any, list[int]], come: Mapping[Any, list[str]]) -> dict[str, int]:
+            return {come[mark][0]: keys[0] for mark, keys in gone.items()
+                    if len(keys) == 1 and len(come.get(mark, [])) == 1}
+
+        gone: dict[Any, list[int]] = defaultdict(list)
         for key in removed.values():
             state = previous.get(key)
             if state and state["size_bytes"]:
                 gone[state["file_sha256"]].append(key)
-        come: dict[str, list[str]] = defaultdict(list)
+        come: dict[Any, list[str]] = defaultdict(list)
         for path, record in added.items():
             come[record["payload"]["sha256"]].append(path)
-        return {come[sha][0]: found[0] for sha, found in gone.items() if len(found) == 1 and len(come.get(sha, [])) == 1}
+        renamed = matched(gone, come)
+
+        gone, come = defaultdict(list), defaultdict(list)
+        for path, key in removed.items():
+            if key not in renamed.values() and current[key]["created_on"]:
+                gone[posixpath.basename(path), current[key]["created_on"]].append(key)
+        for path, record in added.items():
+            created = _date((record["payload"].get("frontmatter") or {}).get("created"))
+            if path not in renamed and created:
+                come[posixpath.basename(path), created].append(path)
+        return renamed | matched(gone, come)
 
     @staticmethod
     def _label_notes(desired: Mapping[int, dict]) -> None:
