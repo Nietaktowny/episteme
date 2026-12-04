@@ -1,4 +1,4 @@
-"""Run Episteme as scheduled jobs on Atlas: ``python -m episteme.cli.atlas sync|snapshot|health``.
+"""Run Episteme as scheduled jobs on Atlas: ``python -m episteme.cli.atlas sync|snapshot|health|rebuild-silver``.
 
 On Atlas the vault and the Anki collection are not folders on this machine. Other apps publish read-only
 copies of them to S3 buckets: ObsidianVault the notes, AnkiCollection a snapshot of ``collection.anki2``.
@@ -219,10 +219,8 @@ def run(command: str, environment: MutableMapping[str, str], work: Path, s3: Any
         lock = PostgresEngine.from_settings(settings.data)
     try:
         # Acquire before reading any publisher or opening the facade, which writes its catalogs.
-        if lock is not None and not lock.fetch_one(
-            "SELECT pg_try_advisory_lock(hashtextextended(current_schema() || ':atlas-writer', 0)) AS acquired"
-        )["acquired"]:
-            raise RuntimeError("Another Episteme Atlas job is writing. Retry after it completes.")
+        if lock is not None:
+            _take_writer_lock(lock)
         episteme = Episteme(settings, engine=lock)
         lock = None  # The facade now owns this connection and its session lock.
         try:
@@ -232,6 +230,32 @@ def run(command: str, environment: MutableMapping[str, str], work: Path, s3: Any
     finally:
         if lock is not None:
             lock.close()
+
+
+def _take_writer_lock(engine) -> None:
+    """Keep other jobs from writing, for as long as the connection is open."""
+    if not engine.fetch_one(
+        "SELECT pg_try_advisory_lock(hashtextextended(current_schema() || ':atlas-writer', 0)) AS acquired"
+    )["acquired"]:
+        raise RuntimeError("Another Episteme Atlas job is writing. Retry after it completes.")
+
+
+def rebuild_silver(environment: MutableMapping[str, str], work: Path) -> str:
+    """Build silver again from bronze. Downloads nothing."""
+    from episteme import silver
+    from episteme.database._postgres import PostgresEngine
+    from episteme.settings import EpistemeSettings
+
+    configure(environment, work)
+    settings = EpistemeSettings()
+    if settings.data.engine != "postgres":
+        raise RuntimeError("Silver exists on PostgreSQL only.")
+    started = time.perf_counter()
+    with closing(PostgresEngine.from_settings(settings.data)) as engine:
+        _take_writer_lock(engine)
+        loaded = silver.rebuild(engine)
+    return (f"rebuild-silver: {loaded.vault} ingestion(s) of the vault and {loaded.anki} of Anki applied in "
+            f"{time.perf_counter() - started:.1f} s")
 
 
 def _run_job(command, environment, work, s3, episteme):
@@ -416,8 +440,8 @@ def _retain_anki_copy(s3, bucket: str, path: Path, publication, now: datetime, m
 def main(argv: list[str] | None = None, environment: MutableMapping[str, str] | None = None, s3: Any = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     environment = os.environ if environment is None else environment
-    if len(arguments) != 1 or arguments[0] not in ("sync", "snapshot", "health"):
-        print("usage: python -m episteme.cli.atlas sync|snapshot|health", file=sys.stderr)
+    if len(arguments) != 1 or arguments[0] not in ("sync", "snapshot", "health", "rebuild-silver"):
+        print("usage: python -m episteme.cli.atlas sync|snapshot|health|rebuild-silver", file=sys.stderr)
         return 2
     command = arguments[0]
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -425,7 +449,10 @@ def main(argv: list[str] | None = None, environment: MutableMapping[str, str] | 
     heartbeat = environment.get("HEARTBEAT_URL", "") if command == "sync" else ""
     try:
         with tempfile.TemporaryDirectory(prefix="episteme-") as folder:
-            summary = run(command, environment, Path(folder), s3 or s3_client(environment))
+            if command == "rebuild-silver":  # reads and writes the database only
+                summary = rebuild_silver(environment, Path(folder))
+            else:
+                summary = run(command, environment, Path(folder), s3 or s3_client(environment))
     except Exception as error:
         logger.error("%s failed: %s: %s", command, type(error).__name__, error)
         check_in(heartbeat, False, f"{command} failed: {type(error).__name__}")

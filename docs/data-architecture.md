@@ -134,7 +134,8 @@ Triggers do mechanical bookkeeping and protect the contracts:
 - refuse `DELETE`, and refuse updates of columns a contract calls immutable, in bronze and silver.
 
 They hold no business logic, live in migrations and are tested. A rebuild of silver is the one operation that
-replaces rows: it builds into empty tables and switches over, as an explicit command.
+replaces rows: an explicit command empties the built tables and fills them again in one transaction (see
+[rebuilding](silver.md#rebuilding)).
 
 ### Other guides (proposed)
 
@@ -229,7 +230,7 @@ not allow state to be reproduced.
 
 1. **Bronze.** Implemented, see [bronze layer](bronze.md).
 2. **Silver.** The static dimensions and the dimension and fact contracts first (written, see [silver layer](silver.md)); then reviews, cards and decks,
-   then notes and tasks (written). Add the rebuild command.
+   then notes and tasks (written). The rebuild command (written).
 3. **Gold.** Move daily Anki answers here, check it against the current values, then add further metrics.
 4. **Consumers.** The restricted database user in Atlas, then the EpistemeMCP, then Power BI.
 5. **Retire** the old tables once nothing reads them: the command line, TUI, health checks and reports use them now.

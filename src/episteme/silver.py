@@ -2,7 +2,7 @@
 
 PostgreSQL only. See ``docs/silver.md``. The migrations fill the static dimensions; loading adds the fact of the
 bronze ingestions and applies the Anki ingestions (:mod:`episteme.silver_anki`) and those of the vault
-(:mod:`episteme.silver_vault`).
+(:mod:`episteme.silver_vault`). :func:`rebuild` builds all of it again.
 """
 
 from collections.abc import Callable
@@ -79,6 +79,40 @@ def load(engine: PostgresEngine, anki: bool = True) -> Loaded:
         added = engine.fetch_one(_ADD)["n"]
     vault = _apply(engine, pending_vault, load_vault)
     return Loaded(added, replaced, _apply(engine, pending_anki, load_anki) if anki else 0, vault)
+
+
+#: Filled by the migrations, so a rebuild leaves them alone.
+KEPT = ("dim_date", "dim_hour", "dim_source_system", "dim_ingestion_status", "dim_rating", "dim_review_kind",
+        "dim_card_state", "dim_card_availability", "dim_task_status", "dim_change_kind", "value_alias")
+#: Versioned dimensions: emptied apart from their special members, whose surrogate keys are negative.
+VERSIONED = ("lane", "domain", "topic", "note", "task", "anki_note_type", "deck", "anki_note", "anki_tag", "card")
+#: Everything else built from bronze.
+BUILT = ("bridge_note_topic", "bridge_note_link", "bridge_anki_note_tag", "fact_note_state", "fact_task_change",
+         "fact_review", "fact_card_change", "fact_ingestion", "reject", "load_step")
+
+
+def rebuild(engine: PostgresEngine) -> Loaded:
+    """Build silver again from bronze, so that the present rules and aliases apply to all of history.
+
+    One transaction: readers wait for it and then see the new silver, and a failure leaves the old one. Surrogate
+    keys differ afterwards. Anki is always included.
+    """
+    with engine.transaction():
+        engine.execute(_LOCK)
+        _empty(engine)
+        return load(engine, anki=True)
+
+
+def _empty(engine: PostgresEngine) -> None:
+    for name in VERSIONED:
+        engine.execute(f"""CREATE TEMP TABLE special_{name} ON COMMIT DROP AS
+            SELECT * FROM silver.dim_{name} WHERE {name}_sk < 0""")
+    tables = [f"silver.dim_{name}" for name in VERSIONED] + [f"silver.{name}" for name in BUILT]
+    engine.execute("SET LOCAL silver.rebuild = 'on'")
+    engine.execute(f"TRUNCATE {', '.join(tables)}")
+    engine.execute("SET LOCAL silver.rebuild = 'off'")
+    for name in VERSIONED:
+        engine.execute(f"INSERT INTO silver.dim_{name} OVERRIDING SYSTEM VALUE SELECT * FROM special_{name}")
 
 
 def _apply(engine: PostgresEngine, pending: Callable[[PostgresEngine], list[int]],

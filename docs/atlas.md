@@ -23,6 +23,9 @@ PostgreSQL syncs also build [Daily Anki answers](anki-daily-answers.md). The sam
 Run them as `python -m episteme.cli.atlas sync|health`. A job exits with an error if anything in it
 failed, so a failed job shows in Atlas.
 
+`python -m episteme.cli.atlas rebuild-silver` is run by hand when needed, as a one-off job from the `sync` job with
+its command replaced; see [rebuilding silver](silver.md#rebuilding).
+
 The weekly `snapshot` job was retired on 2026-12-03: the [bronze layer](bronze.md) records the notes hourly, bodies
 included. Its files stay in the `snapshots` bucket. The `snapshot` command still works but is not scheduled.
 
