@@ -25,7 +25,7 @@ from test_views_docs import SAMPLE
 pytest.importorskip("psycopg", reason="the postgres extra is not installed")
 
 
-LATEST_SCHEMA = "20"
+LATEST_SCHEMA = "21"
 
 
 def settings_for(url: str, **kwargs) -> DataSettings:
@@ -89,7 +89,7 @@ class TestConnection:
             assert {"notes", "tasks", "anki_cards", "schema_history"} <= set(database.tables())
             schemas = database.engine.fetch_all(
                 "SELECT DISTINCT table_schema AS s FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema')")
-            assert {row["s"] for row in schemas} == {"episteme", "bronze"}
+            assert {row["s"] for row in schemas} == {"episteme", "bronze", "silver"}
 
     def test_a_second_open_changes_nothing(self, postgres_url: str):
         Database(settings_for(postgres_url)).close()
