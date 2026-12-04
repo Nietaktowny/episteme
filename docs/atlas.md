@@ -19,6 +19,9 @@ Version 0.12.1, also that day, reads the tasks moved by the Task Archiver plugin
 Version 0.13.0, also that day, adds the knowledge flow of the vault, how Anki areas grow and Power BI's read access to
 gold (see [Rollout of 0.13.0](#rollout-of-0130)).
 
+Version 0.14.0, also that day, adds the knowledge held: young and mature cards, and the backlog (see
+[Rollout of 0.14.0](#rollout-of-0140)).
+
 ## What the jobs do
 
 | Job | When | What |
@@ -312,4 +315,25 @@ Checked read-only on the live database:
   since the first copy of the collection.
 - 127 written Evergreen notes, 42 ankified, 85 waiting; 73 open knowledge gaps.
 - As `powerbi`: reading all of the collection size took 0.7 s and `knowledge_to_cards` 1.9 s.
+
+## Rollout of 0.14.0
+
+All times Warsaw, 2026-12-04. Built from commit `efa5f25` as `episteme` `sha256:3dacfccf...` and `episteme-mcp`
+`sha256:8102b643...`; promoted by atlas-apps commit `0c83625`. Before the release, 2476 tests passed and one
+was skipped, and the upgrade from V30 was rehearsed with the built images.
+
+At 22:24 the migration job applied V31, and a sync started by hand (`episteme-sync-manual-0140`) succeeded at 22:25.
+Both Argo CD applications were Synced and Healthy, an unsigned request to the MCP endpoint got 401, and PostgreSQL
+recorded no out-of-memory kill.
+
+Today's figures, read as `powerbi`, beside searches in the Anki collection just synced with AnkiWeb:
+
+| Figure | Episteme | Anki |
+|---|---|---|
+| Mature cards | 8,916 | 8,916 (`is:review prop:ivl>=21`) |
+| Young cards | 274 | 284 (`is:review prop:ivl>=1 prop:ivl<21`), of which 10 are relearning, which Episteme does not count |
+| Due cards | 400 | 400 (`is:due`) |
+| Overdue cards | 359 | 359 (`is:due prop:due<0`) |
+
+The 359 cards were overdue by 14,149 days together. Reading today's cards held took 1.0 s, the backlog 0.2 s.
 
