@@ -1,0 +1,55 @@
+# EpistemeMCP
+
+The read-only way for agents to ask how learning changed over time. It answers from the [gold layer](gold.md) and
+defines nothing itself: metrics, their measures, dimensions, ratios and covered days come from `gold.metric` and
+`gold.metric_query`, so a new metric needs no change here. For the present state of notes or cards, and for changes,
+ObsidianMCP and AnkiMCP remain the tools.
+
+## Tools
+
+| Tool | Answers |
+|---|---|
+| `list_metrics` | every metric with its definition, measures, ratios, dimensions and covered days |
+| `data_status` | how current each source is, the last read, open findings and what metrics leave out |
+| `query_metric` | the measures of a metric added up by day, week, month, year or in total, optionally split and filtered by dimensions |
+| `dimension_values` | the values a dimension takes in a range |
+
+`query_metric` returns, with the rows, the metric's version, time basis and coverage rule, the source's freshness, what
+the metric leaves out, and per period the number of covered and partial days. Ratios are divided after adding up; over
+nothing they are empty. A period without covered days has no row. Without `from_day` the range is the year before
+`to_day`.
+
+Limits: 500 rows per answer, 15 s per statement, two questions at a time. A question that cannot be asked, such as an
+unknown dimension, is refused with what would be accepted.
+
+## Access
+
+The server runs as its own Atlas app, `episteme-mcp`, from `gateway/` and `Dockerfile.mcp` of this repository. It
+holds only the connection string of [its database user](gold.md#access), which may read gold and nothing else, and
+opens every connection read-only. It does not open the Episteme facade.
+
+It signs nobody in. A public address must be declared with `auth: oauth`, which puts Atlas's sign-in in front of it.
+
+| Variable | Meaning |
+|---|---|
+| `EPISTEME_MAIN_DATABASE_URL` | the reader's connection string; Atlas sets it for the app's `uses` entry |
+| `EPISTEME_MCP_ALLOWED_HOSTS` | host names, comma separated, a request must name; empty accepts any |
+| `PORT` | default 8000 |
+
+`/health` answers without the database; `/ready` needs it. The MCP endpoint is `/mcp`, streamable HTTP without sessions.
+
+## Atlas
+
+The draft declaration is `deploy/mcp-atlas-app.yaml`. The `episteme` app grants it `restricted` access to the database
+`main`, which makes both files change together: grant it on the Database tab of the `episteme` app, or in Git with one
+password sealed for both namespaces.
+
+## Release
+
+The image is `ghcr.io/nietaktowny/episteme-mcp`, built from the same commit and `VERSION` as the jobs:
+
+```sh
+podman build -f Dockerfile.mcp -t ghcr.io/nietaktowny/episteme-mcp:$(cat VERSION) .
+```
+
+Never publish a version twice; deploy the digest.

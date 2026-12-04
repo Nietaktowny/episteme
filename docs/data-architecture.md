@@ -235,7 +235,7 @@ not allow state to be reproduced.
    then notes and tasks (written). The rebuild command (written).
 3. **Gold.** Move daily Anki answers here, check it against the current values (written, see [gold layer](gold.md);
    not yet read by the command line), then add further metrics (the first set written).
-4. **Consumers.** The restricted database user in Atlas, then the EpistemeMCP, then Power BI.
+4. **Consumers.** The restricted database user in Atlas, then the [EpistemeMCP](mcp.md) (both written), then Power BI.
 5. **Retire** the old tables once nothing reads them: the command line, TUI, health checks and reports use them now.
 
 Current data is disposable until the owner says otherwise, so old tables may be dropped instead of migrated. Declare
