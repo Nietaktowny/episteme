@@ -43,7 +43,10 @@ all 1,978 days, 224,445 answers, had the same count and coverage. Reading the wh
 stays a plain view. The tests compare both versions after corrections, moved and new reviews, a deleted card and a
 rebuild of silver.
 
-Version 1, its command `episteme anki daily-answers` and its tables stay. Not yet run on Atlas.
+Version 1, its command `episteme anki daily-answers` and its tables stay.
+
+On Atlas, with 0.10.0 on 2026-12-04, versions 1 and 2 agreed on all 1,977 days, 224,609 answers, in count and
+coverage, before and after a rebuild of silver (see [Atlas](atlas.md)).
 
 ## Access
 

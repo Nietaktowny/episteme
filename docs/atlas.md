@@ -11,6 +11,7 @@ Version 0.7.0, deployed the same day, begins the [silver layer](silver.md). Vers
 failed 0.8.0 and kept silver for Anki switched off.
 Version 0.8.2, also that day, switched it on with a 512 MiB database.
 Version 0.9.0, also that day, adds silver for the vault.
+Version 0.10.0, also that day, adds the silver rebuild and the first of the [gold layer](gold.md).
 
 ## What the jobs do
 
@@ -225,6 +226,20 @@ The database was not killed or restarted, and was 437 MB afterwards. All 936 cur
 `notes` by path, size and text hash, and all 31 tasks matched `tasks` by id, status symbol, note, and due and done
 dates where the mirror states them. After the scheduled run the findings still numbered 192, and WAL archiving showed 30
 segments archived and none failed.
+
+**Silver rebuild and the first gold views on Atlas (0.10.0).** All times Warsaw, 2026-12-04.
+
+| Time | Event |
+|---|---|
+| 14:31 | 0.10.0 released (image digest `sha256:3fa4a952...`) and deployed (atlas-apps `a30646d`); Flyway applied V24 and V25. |
+| 14:36 | `gold.anki_answers_daily` and version 1 agreed on all 1,977 days, 224,609 answers, in count and coverage. |
+| 14:37 | A one-off `rebuild-silver` job applied 25 ingestions of the vault and 25 of Anki in 35.6 s. |
+| 15:07 | The scheduled sync added one ingestion of each source after the rebuild, with no changed records, in 2.8 s. Gold still agreed with version 1, the counts, labels and findings were unchanged, WAL archiving showed 50 segments and no failure, and the database had no out-of-memory kill. |
+
+The rebuild did not kill or restart the database. In samples taken about every 18 s its cgroup memory, which includes
+file cache, reached 508 of 512 MiB, and its anonymous memory 64 MiB. Before and after it, the row counts of silver, the total answer time, the card labels, the notes' paths, labels,
+lanes and statuses, the 192 findings and the comparison of gold with version 1 were the same. The database went from
+437 MB to 386 MB: emptying the tables freed the space that earlier loads had left behind.
 
 ## Not yet verified
 

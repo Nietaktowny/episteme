@@ -169,6 +169,9 @@ or adds an alias.
   and the new silver. A copy of the local Anki collection with 31 ingestions took 80 s on a PostgreSQL limited to
   512 MiB, against 67 s to load them one by one, without running out of memory; the database did not grow.
 
+On Atlas, a rebuild on 2026-12-04 took 35.6 s for 25 ingestions of each source and reproduced silver (see
+[Atlas](atlas.md)).
+
 Emptying uses `TRUNCATE`, which the contracts refuse except in a transaction that sets `silver.rebuild` (migration
 V24). `DELETE` stays refused.
 
