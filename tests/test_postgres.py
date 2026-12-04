@@ -25,7 +25,7 @@ from test_views_docs import SAMPLE
 pytest.importorskip("psycopg", reason="the postgres extra is not installed")
 
 
-LATEST_SCHEMA = "32"
+LATEST_SCHEMA = "33"
 
 
 def settings_for(url: str, **kwargs) -> DataSettings:

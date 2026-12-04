@@ -4,7 +4,7 @@ Gold holds the metrics, and is what consumers read. It is PostgreSQL only, in th
 over [silver](silver.md), so a changed rule needs a migration and no reload. See the
 [data architecture](data-architecture.md#gold-decided). Begun with migration V25; V26 added the metrics beyond the
 daily answers, V27 the [reader](#access), V28 subjects and the splits,
-V29 the knowledge flow of the vault, V30 the growth of Anki areas, V31 the knowledge held and V32 projects and tasks. What is still to come is in
+V29 the knowledge flow of the vault, V30 the growth of Anki areas, V31 the knowledge held, V32 projects and tasks and V33 daily notes and weekly reviews. What is still to come is in
 [Learning and productivity metrics](metrics.md).
 
 | View | One row per | Holds |
@@ -55,6 +55,9 @@ measures can be added over days and over its dimensions. A ratio is divided only
 | `vault.tasks_completed.daily` 2 | `vault_tasks_done_daily` | `tasks_completed`, `dated_by_vault`, `dated_by_observation`, `completed_with_due_date`, `completed_on_time`, `completed_late`, `days_late`; ratios `on_time_share`, `mean_days_late` | `lane_label`, `priority_label`, as is |
 | `vault.tasks_overdue.daily` 1 | `vault_tasks_overdue_daily` | `overdue_tasks`, `overdue_days` (stocks), `due_dates_moved`, `days_moved`; ratio `mean_days_overdue` | `lane_label`, `priority_label`, as is |
 | `vault.notes_written.daily` 2 | `vault_notes_written_split_daily` | `note_days` | `note_type_label` as was; Vault splits |
+| `vault.daily_notes.daily` 1 | `vault_daily_notes_daily` | `days`, `days_with_note`, `days_with_own_text`, `daily_notes`, `words`, `days_since_previous_note`, `with_previous_note`, `days_since_previous_written`, `with_previous_written`; ratios `share_with_note`, `share_with_own_text`, `mean_words`, `mean_days_between_notes`, `mean_days_between_written` | none |
+| `vault.reviews.daily` 1 | `vault_reviews_daily` | `reviews`, `with_range`, `range_days`, `daily_notes_covered`, `written_days_covered`, `days_since_previous`, `with_previous`, `days_not_covered`, `days_covered_twice`, `with_previous_range`, `with_my_review`, `my_review_filled`, `my_review_words`; ratios `mean_range_days`, `mean_daily_notes_covered`, `share_of_days_with_note`, `mean_days_between`, `my_review_filled_share` | `review_label` |
+| `vault.review_age.daily` 1 | `vault_review_age_daily` | `days_since_review`, `days_since_covered` (stocks) | none |
 
 The exact filters and coverage rules are in `gold.metric`.
 
@@ -142,6 +145,11 @@ Measured on 2026-12-04, with V32, on a copy of the local vault in a PostgreSQL l
 59 projects started, 13 done, 1 abandoned and 347 log entries equalled a separate count of the files. Tasks created
 (310), completed (302), completed late and their days late differed from it only by three task lines that this older
 copy still held with an empty id. The 1,053 overdue task-days equalled those computed from the completed tasks. Each
+metric took under 0.2 s and no process was killed.
+
+Measured on 2026-12-05, with V33, on a copy of the local vault in a PostgreSQL limited to 512 MiB: the 245 days with a
+daily note, the 214 of them with own text and the words of each equalled a separate count of the files, sampled empty
+and written days read as such, and the 12 weekly reviews, their ranges and My review words matched the notes. Each
 metric took under 0.2 s and no process was killed.
 
 ## Focus
