@@ -91,9 +91,25 @@ class _Run:
         self.engine.execute(sql, {name: value for name, value in wanted.items() if re.search(rf"\${name}\b", sql)})
 
     def stage(self, name: str, sql: str) -> None:
-        self.execute(f"DROP TABLE IF EXISTS pg_temp.{name}")
-        self.execute(f"CREATE TEMP TABLE {name} ON COMMIT DROP AS {sql}")
+        """Fill the temporary table ``name`` with the rows of ``sql``."""
+        if self.exists(name):
+            self.execute(f"TRUNCATE pg_temp.{name}")
+            self.execute(f"INSERT INTO pg_temp.{name} {sql}")
+        else:
+            self.execute(f"CREATE TEMP TABLE {name} ON COMMIT DROP AS {sql}")
         self.execute(f"ANALYZE {name}")
+
+    def empty(self, name: str, columns: str) -> None:
+        """An empty temporary table ``name``."""
+        if self.exists(name):
+            self.execute(f"TRUNCATE pg_temp.{name}")
+        else:
+            self.execute(f"CREATE TEMP TABLE {name} ({columns}) ON COMMIT DROP")
+
+    def exists(self, name: str) -> bool:
+        # A rebuild applies every ingestion in one transaction. Dropping and creating a table for each would keep a
+        # lock on every one until the commit, more than the database has room for, so a table is used again.
+        return self.engine.fetch_one("SELECT to_regclass($name) AS t", {"name": f"pg_temp.{name}"})["t"] is not None
 
     def version(self, dimension: str, natural: str, columns: list[str]) -> None:
         """Add a version for every row of ``stage_<dimension>`` that differs from the current one, or is new."""
@@ -207,9 +223,8 @@ class _Run:
 
     def notes(self) -> None:
         """Read and clean the text of the notes this ingestion changed, then version every note that differs."""
-        self.execute("DROP TABLE IF EXISTS pg_temp.note_input")
-        self.execute("""CREATE TEMP TABLE note_input (note_id bigint PRIMARY KEY, note_type_id bigint, tags text[],
-            flags integer, title text, fields jsonb, is_deleted boolean) ON COMMIT DROP""")
+        self.empty("note_input", """note_id bigint PRIMARY KEY, note_type_id bigint, tags text[], flags integer,
+            title text, fields jsonb, is_deleted boolean""")
         # Changed notes, and the notes of changed note types: their field names or sort field may differ.
         self.stage("note_ids", f"""
             SELECT natural_key FROM ({_DELTA.format(entity="note")}) d
@@ -433,9 +448,8 @@ class _Run:
         self.stage("anki_inputs", """
             SELECT ingestion_id, observed_at, lag(observed_at) OVER (ORDER BY ingestion_id) AS previous_at
             FROM bronze.ingestion WHERE source_system = 'anki' AND status = 'accepted'""")
-        self.execute("DROP TABLE IF EXISTS pg_temp.review_batch")
-        self.execute("""CREATE TEMP TABLE review_batch (natural_key text, review_id bigint, is_deleted boolean,
-            card_id bigint, reviewed_at timestamptz, payload jsonb) ON COMMIT DROP""")
+        self.empty("review_batch", """natural_key text, review_id bigint, is_deleted boolean, card_id bigint,
+            reviewed_at timestamptz, payload jsonb""")
         after = ""
         while True:
             self.execute("TRUNCATE review_batch")

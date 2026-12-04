@@ -136,8 +136,8 @@ FROM silver.reject r JOIN silver.note_current n ON n.note_path = r.natural_key
 WHERE NOT r.is_deleted AND r.entity = 'note' AND NOT n.is_archived AND NOT n.is_template;
 ```
 
-A new alias is a row in `value_alias`, added by a migration. It applies to notes read after it; the rebuild command,
-not yet written, will apply it to all.
+A new alias is a row in `value_alias`, added by a migration. It applies to notes read after it; a
+[rebuild](#rebuilding) applies it to all.
 
 On a copy of the real vault on 2026-12-04 (935 notes, 31 tasks, 22 ingestions) the load took 2 s on a PostgreSQL
 limited to 256 MiB and added about 2 MB, with 192 findings: 122 in archived notes or templates, 66 about the spelling
@@ -149,6 +149,26 @@ On Atlas, 0.9.0 applied all 23 vault ingestions on 2026-12-04 and the result mat
 used without a defining note. The findings numbered 192 again: 122 in archived notes or templates, and in the others
 60 topics not in canonical form, 6 listed misspellings and the 4 lanes. The one note that had appeared since the
 first observation was recorded as added; changes, renames and deletions have still not occurred there.
+
+## Rebuilding
+
+`python -m episteme.cli.atlas rebuild-silver` builds silver again from bronze, so that the present cleaning rules and
+aliases apply to all of history. It downloads nothing. Use it after a release that changes how silver reads a value,
+or adds an alias.
+
+- It empties the built tables and applies every accepted ingestion again, in **one transaction**. Readers of silver
+  wait until it ends and then see the new rows; a failure leaves the old ones.
+- The static dimensions, the special members and `value_alias` stay.
+- Surrogate keys change, and an old key is never given to another entity. Row times (`inserted_at`, `updated_at`)
+  are those of the rebuild, and soft-deleted rows are only those that replaying bronze produces.
+- Anki is always included, whatever `ATLAS_SILVER_ANKI` says.
+- It holds the writer lock of the jobs: a `sync` that starts meanwhile fails and the next one catches up.
+- Its time grows with the number of ingestions that changed something, and until it ends the disk holds both the old
+  and the new silver. A copy of the local Anki collection with 31 ingestions took 80 s on a PostgreSQL limited to
+  512 MiB, against 67 s to load them one by one, without running out of memory; the database did not grow.
+
+Emptying uses `TRUNCATE`, which the contracts refuse except in a transaction that sets `silver.rebuild` (migration
+V24). `DELETE` stays refused.
 
 ## Contracts
 
