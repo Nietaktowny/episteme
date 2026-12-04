@@ -241,8 +241,12 @@ file cache, reached 508 of 512 MiB, and its anonymous memory 64 MiB. Before and 
 lanes and statuses, the 192 findings and the comparison of gold with version 1 were the same. The database went from
 437 MB to 386 MB: emptying the tables freed the space that earlier loads had left behind.
 
+**Restore drill (2026-12-04).** Atlas's `restore-database.py episteme` restored the database from the off-site backup
+of that day and the archived changes into a temporary instance, healthy about 3 minutes after it was created. All 51
+tables had the same row counts and checksums as the live database. The whole run took from 15:21 to 15:32 Warsaw time
+and did not kill or restart the live database.
+
 ## Not yet verified
 
 Alert delivery (no sinks are configured), the CLI's write commands
-and the TUI against the Atlas database, and restoring a database backup. The first backup was taken before the
-first sync.
+and the TUI against the Atlas database, and restoring to a chosen moment in the past.
