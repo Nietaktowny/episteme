@@ -142,7 +142,13 @@ not yet written, will apply it to all.
 On a copy of the real vault on 2026-12-04 (935 notes, 31 tasks, 22 ingestions) the load took 2 s on a PostgreSQL
 limited to 256 MiB and added about 2 MB, with 192 findings: 122 in archived notes or templates, 66 about the spelling
 of topics in other notes, and 4 active projects whose lane is not written as a link. The vault had not changed since bronze began, so changes, renames and deletions are covered by
-tests only. Not yet run on Atlas.
+tests only.
+
+On Atlas, 0.9.0 applied all 23 vault ingestions on 2026-12-04 and the result matched the mirror tables
+(see [Atlas](atlas.md)). It held 936 notes, 31 tasks, 14 domains and 232 topics; the lanes Career and Family are
+used without a defining note. The findings numbered 192 again: 122 in archived notes or templates, and in the others
+60 topics not in canonical form, 6 listed misspellings and the 4 lanes. The one note that had appeared since the
+first observation was recorded as added; changes, renames and deletions have still not occurred there.
 
 ## Contracts
 

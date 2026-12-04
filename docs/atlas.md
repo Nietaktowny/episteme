@@ -10,6 +10,7 @@ Version 0.6.0, deployed on 2026-12-04, adds Anki card text to bronze.
 Version 0.7.0, deployed the same day, begins the [silver layer](silver.md). Version 0.8.1, also that day, replaced the
 failed 0.8.0 and kept silver for Anki switched off.
 Version 0.8.2, also that day, switched it on with a 512 MiB database.
+Version 0.9.0, also that day, adds silver for the vault.
 
 ## What the jobs do
 
@@ -207,6 +208,20 @@ build the database was 434 MB. All 232,089 reviews of the mirror table were in `
 day, and the 18,514 cards and 14,751 notes matched in number. 5,362 deleted cards were inferred and nothing was
 rejected. WAL archiving showed 26 segments archived and none failed since the restart (12:07). Because memory and JIT
 changed together, this does not show whether either alone would have been enough.
+
+**Silver for the vault on Atlas (0.9.0).** All times Warsaw, 2026-12-04.
+
+| Time | Event |
+|---|---|
+| 12:45 | 0.9.0 released (image digest `sha256:e3031be3...`). |
+| 12:46 | Deployed (atlas-apps `8ac0813`); Flyway applied V23. |
+| 12:53 | A `sync` run by hand applied 23 vault ingestions and 1 of Anki to silver; the silver step took under 2 s and the job's memory peaked at 215 MiB. |
+| 13:07 | The scheduled `sync` succeeded and applied 1 vault ingestion and 1 of Anki. |
+
+The database was not killed or restarted, and was 437 MB afterwards. All 936 current notes matched the mirror table
+`notes` by path, size and text hash, and all 31 tasks matched `tasks` by id, status symbol, note, and due and done
+dates where the mirror states them. After the scheduled run the findings still numbered 192, and WAL archiving showed 30
+segments archived and none failed.
 
 ## Not yet verified
 
