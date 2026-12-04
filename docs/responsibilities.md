@@ -52,12 +52,4 @@ Removing any of them is a separate change.
 4. Evidence of upstream freshness for the Anki copy ([proposal](anki-production-readiness.md#minimal-ankicollection-publisher-proposal)).
 5. Read-only access through an EpistemeMCP, then Power BI on the same gold metrics.
 
-| Question | Candidate metrics | History available |
-|---|---|---|
-| How much do I study? | Answers (published), study time, active days | The review log |
-| How well do I remember? | Retention, rating distribution | The review log |
-| Is what I know growing? | Mature cards, backlog | From the first bronze load on |
-| Is my knowledge base growing? | Evergreen notes, sources consumed | Partly from frontmatter dates, fully from the first bronze load on |
-| Do notes become cards? | Ankified share, time to ankify | Partly from `ankified_date` |
-
-Only [daily Anki answers](anki-daily-answers.md) is implemented.
+Which metrics answer these, and in which order they are built, is in [Learning metrics](metrics.md).
