@@ -11,6 +11,7 @@ nav = [
   { "Bronze layer" = "bronze.md" },
   { "Silver layer" = "silver.md" },
   { "Gold layer" = "gold.md" },
+  { "Learning metrics" = "metrics.md" },
   { "EpistemeMCP" = "mcp.md" },
   { "Architecture evolution" = "architecture-evolution.md" },
   { "Command line" = "cli.md" },
