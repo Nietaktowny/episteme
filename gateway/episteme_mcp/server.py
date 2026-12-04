@@ -1,0 +1,113 @@
+"""The ``episteme-mcp`` app: the gold layer as MCP tools over streamable HTTP.
+
+It signs nobody in. Atlas puts OAuth in front of its public address, and only gold is within its database user's reach.
+"""
+
+import logging
+import os
+from typing import Any
+
+import uvicorn
+from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import PlainTextResponse
+
+from .gold import Gold, QuestionError
+
+log = logging.getLogger("episteme.mcp")
+
+INSTRUCTIONS = """Episteme holds the history of the owner's learning: metrics over an Anki collection and an Obsidian
+vault. Use it for how something changed over time. For the present state of cards or notes, or to change them, use the
+Anki and Obsidian tools instead.
+
+Start with list_metrics, then query_metric. When you report a value, say which metric and range it is, and mention what
+limits it: a stale source, partial days, or items a metric leaves out. A day that is not covered is unknown, not zero.
+Do not add up or average ratios; query a longer period instead."""
+
+_READS = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+
+
+def build(gold: Gold, hosts: list[str] | None = None, path: str = "/mcp") -> FastMCP:
+    """The server over ``gold``. With ``hosts``, requests naming another host are refused."""
+    security = TransportSecuritySettings(
+        enable_dns_rebinding_protection=bool(hosts), allowed_hosts=hosts or [],
+        allowed_origins=[f"https://{host}" for host in hosts or []])
+    server = FastMCP("episteme", instructions=INSTRUCTIONS, stateless_http=True, json_response=True,
+                     streamable_http_path=path, transport_security=security)
+
+    async def ask(question, *arguments):
+        try:
+            return await run_in_threadpool(question, *arguments)
+        except QuestionError as error:
+            raise ToolError(str(error)) from None
+        except Exception:
+            log.exception("A question failed.")
+            raise ToolError("Episteme's database did not answer. Try again; if it persists, check data_status.") \
+                from None
+
+    @server.tool(annotations=_READS)
+    async def list_metrics() -> list[dict[str, Any]]:
+        """Every metric: what it counts, its time basis and filters, measures, ratios, dimensions and covered days."""
+        return await ask(gold.list_metrics)
+
+    @server.tool(annotations=_READS)
+    async def data_status() -> dict[str, Any]:
+        """How current the Anki and vault data are, how the last read went, and what the metrics leave out."""
+        return await ask(gold.data_status)
+
+    @server.tool(annotations=_READS)
+    async def query_metric(metric: str, from_day: str | None = None, to_day: str | None = None,
+                           period: str = "month", group_by: list[str] | None = None,
+                           filters: dict[str, list[str]] | None = None) -> dict[str, Any]:
+        """A metric added up over time.
+
+        Args:
+            metric: Code from list_metrics, such as anki.recall.daily.
+            from_day: First day, YYYY-MM-DD. Default: a year before to_day, or the first covered day.
+            to_day: Last day, YYYY-MM-DD. Default: the last covered day.
+            period: day, week, month, year or total.
+            group_by: Dimensions of the metric to split by, such as ["root_deck_label"].
+            filters: Dimension to the exact values to keep, such as {"lane_label": ["Career"]}.
+        """
+        return await ask(gold.query, metric, from_day, to_day, period, group_by, filters)
+
+    @server.tool(annotations=_READS)
+    async def dimension_values(metric: str, dimension: str, from_day: str | None = None,
+                               to_day: str | None = None) -> dict[str, Any]:
+        """The values a dimension of a metric takes in a range of days, to filter query_metric by."""
+        return await ask(gold.dimension_values, metric, dimension, from_day, to_day)
+
+    @server.custom_route("/health", methods=["GET"])
+    async def health(request):
+        return PlainTextResponse("ok")
+
+    @server.custom_route("/ready", methods=["GET"])
+    async def ready(request):
+        try:
+            await run_in_threadpool(gold.ready)
+        except Exception:
+            log.exception("Not ready.")
+            return PlainTextResponse("the database does not answer", status_code=503)
+        return PlainTextResponse("ok")
+
+    return server
+
+
+def main(env=os.environ) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    url = env.get("EPISTEME_MAIN_DATABASE_URL", "")
+    if not url:
+        raise SystemExit("EPISTEME_MAIN_DATABASE_URL must name the database user that reads gold.")
+    hosts = [h.strip() for h in env.get("EPISTEME_MCP_ALLOWED_HOSTS", "").split(",") if h.strip()]
+    port = int(env.get("PORT", "8000"))
+    server = build(Gold(url), hosts or None)
+    log.info("episteme-mcp on port %s; host checks %s", port, "on" if hosts else "off")
+    uvicorn.run(server.streamable_http_app(), host="0.0.0.0", port=port, access_log=False, log_config=None,
+                timeout_graceful_shutdown=5)
+
+
+if __name__ == "__main__":
+    main()

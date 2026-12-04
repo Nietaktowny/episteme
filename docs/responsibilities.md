@@ -24,7 +24,7 @@ over time?**
 
 ## Consumers
 
-Power BI, a future read-only EpistemeMCP, agents, the command line and SQL read Episteme's metrics. They filter,
+Power BI, the read-only [EpistemeMCP](mcp.md), agents, the command line and SQL read Episteme's metrics. They filter,
 join and format them. They do not redefine them: no DAX measure or tool decides on its own what counts as an
 answer, a mature card or a covered day.
 

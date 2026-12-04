@@ -2,4 +2,5 @@
 !pyproject.toml
 !uv.lock
 !src/
+!gateway/
 **/__pycache__
