@@ -13,6 +13,7 @@ Version 0.8.2, also that day, switched it on with a 512 MiB database.
 Version 0.9.0, also that day, adds silver for the vault.
 Version 0.10.0, also that day, adds the silver rebuild and the first of the [gold layer](gold.md).
 Version 0.11.0, also that day, adds more metrics and the [EpistemeMCP](mcp.md).
+Version 0.12.0, also that day, splits the Anki metrics by subject, topic and deck and adds focus.
 
 ## What the jobs do
 
@@ -262,6 +263,16 @@ The live MCP, asked through a loopback port forward, answered each of the 8 metr
 1.7 s. The database's cgroup memory stayed at 491 to 492 MiB with 35 MiB anonymous and no out-of-memory kill; the MCP
 used 58 MiB of its 192. Over its whole range, recall of due reviews was 89 % and of mature ones 90 %. The metrics held
 544 notes and 23 completed tasks with a stated date; 364 notes without one had been there from the first observation.
+
+**Subjects, splits and focus (0.12.0).** All times Warsaw, 2026-12-04.
+
+| Time | Observed |
+|---|---|
+| 18:42 | 0.12.0 built from one commit as two images (`episteme` `sha256:779b35cf...`, `episteme-mcp` `sha256:6e6f78ff...`). The Flyway version Atlas runs applied V28 to a local V27 database. |
+| 18:43 | Promoted (atlas-apps `bf0cbf7`). |
+| 18:45 | Flyway applied V28 on Atlas; the MCP became ready on the new image. |
+| 18:53 | A `sync` run from the console succeeded. The Subjects note gave 27 subjects in 7 groups, without a finding. Answers equalled version 2 on all 1,977 days, 224,609 in total. |
+| 18:56 | Through the MCP over a loopback port-forward, each metric in total took 0.9 to 2.7 s and focus 2.7 s. The database stayed near 460 to 480 MiB of 512, with no process killed. |
 
 ## Not yet verified
 

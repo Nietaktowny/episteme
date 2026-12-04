@@ -50,7 +50,8 @@ To connect a client such as Claude or ChatGPT, add a connector with the address
 `https://episteme-mcp.atlas.wmytych.dev/mcp` and choose OAuth. Approve it on Atlas's consent page, which needs a
 console sign-in of at most 15 minutes ago. The connection is listed with the app's API tokens and revoked there.
 
-Deployed on 2026-12-04 with 0.11.0, see [Atlas](atlas.md). No OAuth client had connected yet.
+Deployed on 2026-12-04 with 0.11.0, see [Atlas](atlas.md). An OAuth connection for ChatGPT was approved that day; the
+calls it made were not checked.
 
 ## Release
 
