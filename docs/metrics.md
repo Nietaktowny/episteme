@@ -36,8 +36,8 @@ Vault metrics split by note type, folder, lane and archived, plus subject or top
 | `anki.study_days` | days with at least one answer; no splits, as days do not add up over subjects | 2021 | 1 |
 | `anki.cards_started` | cards studied for the first time | 2021 | 1 |
 | `anki.cards_created` | cards created, of those Episteme knows | creation dates | 1 |
-| `anki.cards_held` | cards at intervals of 21 days or more on a date | rebuilt from reviews, with limits for deleted cards | 3 |
-| `anki.backlog` | cards due and overdue | Episteme's first load | 3 |
+| `anki.cards_held` | cards at intervals of 21 days or more on a date, and those from 1 to 20 days | rebuilt from reviews, with limits for deleted cards | 3 |
+| `anki.backlog` | cards due and overdue, and the days they are overdue | Episteme's first load | 3 |
 | `vault.notes_created` | notes by type, without empty placeholders | stated `created` dates | 2 |
 | `vault.sources_consumed` | sources, by kind and topic | `consumed_on` | 2 |
 | `vault.knowledge_gaps` | empty Evergreen placeholders open, added, filled | first load | 2 |
@@ -98,7 +98,7 @@ fronts, repeatedly failed cards, and how long new and suspended cards have waite
 |---|---|---|
 | 1. Subjects and focus (done) | subject dimension; Anki splits, ratings, study days, cards created; focus from Anki signals | totals equal those before, and months the owner remembers look right |
 | 2. Knowledge flow (done) | notes created redefined, sources, gaps, ankification; vault signals in focus; [how Anki areas grow](#how-anki-areas-grow) | counts match hand checks in the vault |
-| 3. Knowledge held | cards held, backlog | today's figures reconcile with Anki, differences explained |
+| 3. Knowledge held (done) | cards held, backlog | today's figures reconcile with Anki, differences explained |
 | 4. Projects and tasks | projects, project updates, tasks; splits of notes written | monthly counts match the vault |
 | 5. Daily notes and reviews | daily notes, weekly reviews | empty and written days match sampled notes |
 | 6. Vault and Anki health | findings and ages, with history | the same findings as the old rules, differences explained |
