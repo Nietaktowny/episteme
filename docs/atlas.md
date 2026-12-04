@@ -8,7 +8,8 @@ Version 0.4.0, deployed on 2026-12-03, adds [daily Anki answers](anki-daily-answ
 Version 0.5.0, deployed the same day, adds the [bronze layer](bronze.md).
 Version 0.6.0, deployed on 2026-12-04, adds Anki card text to bronze.
 Version 0.7.0, deployed the same day, begins the [silver layer](silver.md). Version 0.8.1, also that day, replaced the
-failed 0.8.0 and keeps silver for Anki switched off.
+failed 0.8.0 and kept silver for Anki switched off.
+Version 0.8.2, also that day, switched it on with a 512 MiB database.
 
 ## What the jobs do
 
@@ -189,6 +190,23 @@ Silver for Anki rolled back completely and holds no Anki rows. The database grew
 dead rows of the rolled-back loads. WAL archiving showed no failure after the last restart (checked at 10:39).
 Rolling back to 0.7.0 was not possible: it refuses a database with migration V22. The load test before the release
 gave the whole 256 MiB to a local PostgreSQL and passed; on Atlas other processes share that limit.
+
+**Silver for Anki on Atlas (0.8.2).** All times Warsaw, 2026-12-04.
+
+| Time | Event |
+|---|---|
+| 11:40 | The database got 512 MiB through `spec.postgres.memory`, new in Atlas (console 0.29.0, atlas `7e53df7`; atlas-apps `c335910`). It restarted and was ready again after about half a minute. |
+| 11:45 | 0.8.2, which turns JIT off for the silver load, was deployed with `ATLAS_SILVER_ANKI=on` and the sync paused (atlas-apps `2c1091c`, image digest `sha256:2dd4bf77...`). |
+| 11:46 | A `sync` run by hand applied 21 Anki ingestions to silver in 33 s; the whole job took 42 s, its memory peaking at 213 MiB. |
+| 11:48 | The sync was resumed (atlas-apps `92b73ab`). |
+| 12:07 | The scheduled `sync` succeeded and applied 1 Anki ingestion. |
+
+The database was not killed or restarted by either run. Its cgroup memory, which includes file cache, reached the
+512 MiB limit during the first build; anonymous memory stayed under 80 MiB in samples taken about every 18 s. After the
+build the database was 434 MB. All 232,089 reviews of the mirror table were in `fact_review` with the same time and Anki
+day, and the 18,514 cards and 14,751 notes matched in number. 5,362 deleted cards were inferred and nothing was
+rejected. WAL archiving showed 26 segments archived and none failed since the restart (12:07). Because memory and JIT
+changed together, this does not show whether either alone would have been enough.
 
 ## Not yet verified
 

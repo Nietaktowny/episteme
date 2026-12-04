@@ -1,5 +1,6 @@
 # Non-secret draft. Atlas adds the PostgreSQL database (with its sealed password), the bucket key,
-# the grants and the sealed HEARTBEAT_URL through the console.
+# the grants and the sealed HEARTBEAT_URL through the console. Set postgres.memory: 512Mi in Git; the
+# silver build ran the default 256 MiB database out of memory.
 apiVersion: atlas.wmytych.dev/v1alpha1
 kind: App
 metadata:
@@ -8,7 +9,7 @@ spec:
   template: container
   source:
     repository: github.com/Nietaktowny/episteme
-  image: ghcr.io/nietaktowny/episteme:0.8.1@sha256:c9d76f7b485541db478409309e2485803427819519cd5c3365d254765387a41c
+  image: ghcr.io/nietaktowny/episteme:0.8.2@sha256:2dd4bf77d3213bffe08c0e4180e8845becaff3083b6139277e1ba29df4b51a04
   deploymentProfile: jobs
   replicas: 0
   jobs:
@@ -28,6 +29,7 @@ spec:
     ANKI__TIMEZONE: Europe/Warsaw
     DATA__SCHEMA: episteme
     DATA__MIGRATIONS: flyway # Atlas runs Flyway before each version; the jobs never migrate.
+    ATLAS_SILVER_ANKI: 'on'
   migrate:
     flyway:
       database: main

@@ -37,8 +37,8 @@ Releasing a quarantined ingestion soft-deletes its row and adds a new one.
 
 ## Anki
 
-**Switched off in the Atlas job since 0.8.1.** The first build on Atlas ran its database out of memory (see
-[Atlas](atlas.md)). The job applies Anki ingestions only with `ATLAS_SILVER_ANKI=on`.
+The Atlas job applies Anki ingestions only with `ATLAS_SILVER_ANKI=on`, set since 0.8.2. The first attempt, with a
+256 MiB database, ran it out of memory; the build succeeded with 512 MiB and JIT off (see [Atlas](atlas.md)).
 
 | Table | One row per | Notes |
 |---|---|---|
@@ -75,8 +75,8 @@ test did not predict Atlas.
 
 Reproduced afterwards with 210 MiB, half a CPU and no autovacuum: the review load was killed for memory, its plan
 compiled by PostgreSQL's JIT. With `jit` off for the load, the same replay of an early and a later input finished
-without a kill. At 195 MiB it already failed in the first bronze load, so the margin is small. This is not yet shown
-on Atlas.
+without a kill. At 195 MiB it already failed in the first bronze load, so the margin was small. On Atlas the database
+now has 512 MiB.
 
 ## Contracts
 
