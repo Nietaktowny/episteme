@@ -18,6 +18,18 @@ DAYS = "SELECT day, answers, coverage FROM gold.anki_answers_daily ORDER BY day"
 BEFORE = "SELECT day, answers, coverage FROM anki_answers_daily_v1 ORDER BY day"
 
 
+def rows_of(path, sql):
+    import sqlite3
+    with sqlite3.connect(path) as connection:
+        return connection.execute(sql).fetchall()
+
+
+def real_card_ids(path):
+    """The sample's cards have ids of 1970; a real id is the time the card was added, here 1 March 2023."""
+    base = local_ms(2023, 3, 1, 12)
+    edit(path, f"UPDATE cards SET id = id + {base}", f"UPDATE revlog SET cid = cid + {base}")
+
+
 def both(database, path, days=0):
     """The same copy through the publication of version 1 and through bronze and silver."""
     at = FIRST + timedelta(days=days)
@@ -68,7 +80,7 @@ def test_definitions_and_freshness_come_with_the_values(database, collection):
     assert (found["anki"]["last_attempt_status"], found["anki"]["ingestions_waiting"],
             found["anki"]["open_findings"]) == ("Accepted", 0, 0)
     (metric,) = rows(database, "SELECT * FROM gold.metric WHERE metric_code = 'anki.answers.daily'")
-    (row,) = rows(database, "SELECT DISTINCT metric_code, metric_version FROM gold.anki_answers_daily")
+    (row,) = rows(database, f"SELECT DISTINCT metric_code, metric_version FROM gold.{metric['relation_name']}")
     assert (row["metric_code"], row["metric_version"]) == (metric["metric_code"], metric["metric_version"])
     assert rows(database, f"SELECT 1 FROM gold.{metric['relation_name']} LIMIT 1")
 
@@ -84,23 +96,103 @@ def by_day(database, sql):
 
 
 def test_anki_metrics_against_hand_calculated_values(database, collection):
+    real_card_ids(collection)
     take(database, collection, FIRST)
-    assert by_day(database, "SELECT day, study_seconds, answers FROM gold.anki_study_time_daily") == {
+    assert by_day(database, """SELECT day, sum(study_seconds)::float AS s, sum(answers)::float AS a
+                               FROM gold.anki_study_time_split_daily GROUP BY day""") == {
         "03-09": (14, 2), "03-10": (5, 1), "03-11": (5, 1), "03-12": (10, 2), "03-15": (10, 2)}
-    assert by_day(database, """SELECT day, reviews, reviews_recalled, mature_reviews, mature_reviews_recalled
-                               FROM gold.anki_recall_daily""") == {
+    assert by_day(database, """SELECT day, sum(reviews)::float AS a, sum(reviews_recalled)::float AS b,
+                                      sum(mature_reviews)::float AS c, sum(mature_reviews_recalled)::float AS d
+                               FROM gold.anki_recall_split_daily GROUP BY day""") == {
         "03-09": (2, 1, 0, 0), "03-11": (1, 1, 0, 0), "03-12": (1, 1, 0, 0), "03-15": (2, 1, 1, 1)}
-    assert by_day(database, "SELECT day, cards_started FROM gold.anki_cards_started_daily") == {
+    assert by_day(database, """SELECT day, sum(cards_started)::float AS n
+                               FROM gold.anki_cards_started_split_daily GROUP BY day""") == {
         "03-09": (1,), "03-11": (1,), "03-12": (1,), "03-15": (1,)}
-    decks = {(row["day"].day, row["deck_label"]): (row["answers"], row["reviews"], row["reviews_recalled"])
-             for row in rows(database, "SELECT * FROM gold.anki_deck_activity_daily")}
+    def by_deck(relation, measures):
+        sums = ", ".join(f"sum({m})::float AS {m}" for m in measures)
+        return {(row["day"].day, row["deck_label"]): tuple(row[m] for m in measures)
+                for row in rows(database, f"SELECT day, deck_label, {sums} FROM gold.{relation} GROUP BY 1, 2")}
+
     unknown = one(database, "SELECT deck_label FROM silver.deck_current WHERE deck_key = -1")["deck_label"]
-    assert decks == {(9, "Languages"): (2, 2, 1), (10, "Languages"): (1, 0, 0), (11, "Languages :: Polish"): (1, 1, 1),
-                     (12, "Languages :: Polish"): (1, 1, 1), (12, "Programming"): (1, 0, 0),
-                     (15, "Languages :: Polish"): (1, 1, 1), (15, unknown): (1, 1, 0)}
-    covered = one(database, "SELECT count(*) AS n FROM gold.anki_day")["n"]
-    for relation in ("anki_study_time_daily", "anki_recall_daily", "anki_cards_started_daily"):
-        assert one(database, f"SELECT count(*) AS n FROM gold.{relation}")["n"] == covered
+    assert by_deck("anki_answers_split_daily", ["answers"]) == {
+        (9, "Languages"): (2,), (10, "Languages"): (1,), (11, "Languages :: Polish"): (1,),
+        (12, "Languages :: Polish"): (1,), (12, "Programming"): (1,), (15, "Languages :: Polish"): (1,),
+        (15, unknown): (1,)}
+    assert by_deck("anki_recall_split_daily", ["reviews", "reviews_recalled"]) == {
+        (9, "Languages"): (2, 1), (11, "Languages :: Polish"): (1, 1), (12, "Languages :: Polish"): (1, 1),
+        (15, "Languages :: Polish"): (1, 1), (15, unknown): (1, 0)}
+    assert one(database, "SELECT sum(study_days) AS n, count(*) AS days FROM gold.anki_study_days_daily") == {
+        "n": 5, "days": one(database, "SELECT count(*) AS n FROM gold.anki_day")["n"]}
+    ratings = one(database, """SELECT sum(rated)::float AS rated, sum(again + hard + good + easy)::float AS parts
+                               FROM gold.anki_ratings_daily""")
+    assert ratings["rated"] == ratings["parts"] == 8
+    created = one(database, "SELECT sum(cards_created)::float AS n FROM gold.anki_cards_created_daily")["n"]
+    assert round(created, 6) == one(database, "SELECT count(*) AS n FROM silver.card_current WHERE card_key > 0")["n"]
+
+
+SUBJECTS = "_system/My PKM/Subjects.md"
+
+
+def groups(*listed):
+    table = "".join(f"| {group} | {subject} |\n" for group, subject in listed)
+    return f"---\ntype: pkm_design\n---\n# Subjects\n\n## Groups\n\n| Group | Subject |\n|---|---|\n{table}\n## Other\n"
+
+
+def tag(collection, note_id, tags):
+    edit(collection, f"UPDATE notes SET tags = ' {tags} ', mod = mod + 1 WHERE id = {note_id}")
+
+
+def totals(database, column, relation="anki_answers_split_daily", measure="answers"):
+    return {row["v"]: round(row["n"], 6) for row in rows(
+        database, f"SELECT {column} AS v, sum({measure})::float AS n FROM gold.{relation} GROUP BY 1")}
+
+
+def test_answers_split_by_subject_group_and_topic(database, collection):
+    cards = rows_of(collection, "SELECT id, nid FROM cards ORDER BY id")
+    notes = sorted({nid for _, nid in cards})
+    for nid in notes:
+        tag(collection, nid, "")
+    tag(collection, notes[0], "Domain::Statistics domain::history topic::variance auto_generated")
+    take(database, collection, FIRST)
+    whole = 8
+    assert sum(totals(database, "subject_label").values()) == pytest.approx(whole)
+    first = totals(database, "subject_label")
+    assert first["Statistics"] == first["History"] > 0  # split equally
+    assert set(totals(database, "subject_group_label")) == {"Ungrouped", "Unknown"}  # no Subjects note yet
+    assert totals(database, "topic_label")["Variance"] == pytest.approx(first["Statistics"] * 2)
+    assert totals(database, "origin_label")["Tagged as generated"] == pytest.approx(first["Statistics"] * 2)
+
+    take_vault(database, {**VAULT, SUBJECTS: groups(("Data", "statistics"))})
+    by_group = totals(database, "subject_group_label")
+    assert by_group["Data"] == pytest.approx(first["Statistics"]) and by_group["Ungrouped"] == by_group["Data"]
+
+    # A broken table keeps the last groups and is a finding; a corrected one replaces them.
+    take_vault(database, {**VAULT, SUBJECTS: "## Groups\n\nSoon."}, 24)
+    assert totals(database, "subject_group_label") == by_group
+    finding = "SELECT reason_code FROM silver.reject WHERE entity = 'subject_map' AND NOT is_deleted"
+    assert [row["reason_code"] for row in rows(database, finding)] == ["invalid_subject_map"]
+    take_vault(database, {**VAULT, SUBJECTS: groups(("Past", "history"))}, 48)
+    assert rows(database, finding) == []
+    now = totals(database, "subject_group_label")  # as is: old answers move with the table
+    assert now["Past"] == pytest.approx(first["History"]) and "Data" not in now
+
+    before = totals(database, "subject_group_label")
+    silver.rebuild(database.engine)
+    assert totals(database, "subject_group_label") == before
+
+
+def test_focus_compares_a_window_with_the_one_before(database, collection):
+    take(database, collection, FIRST)
+    last = one(database, "SELECT max(day) AS d FROM gold.anki_day")["d"]
+    found = rows(database, "SELECT * FROM gold.focus(window_days => 3) WHERE signal = 'study_time'")
+    assert {row["window_last"] for row in found} == {last}
+    assert sum(row["share"] for row in found) == pytest.approx(1, abs=0.001)
+    assert sum(row["amount"] for row in found) == one(database, """
+        SELECT sum(study_seconds) AS s FROM gold.anki_study_time_split_daily WHERE day > $day""",
+        day=last - timedelta(days=3))["s"]
+    assert all(row["small_sample"] for row in found)
+    long = rows(database, "SELECT * FROM gold.focus(window_days => 3000)")
+    assert all(row["previous_share"] is None and row["change_points"] is None for row in long)
 
 
 TASKS = "10_Projects/TODOs.md"
@@ -160,7 +252,7 @@ def test_every_metric_can_be_queried_by_its_definition(database, collection):
     take(database, collection, FIRST)
     take_vault(database, VAULT)
     definitions = rows(database, "SELECT * FROM gold.metric JOIN gold.metric_query USING (metric_code, metric_version)")
-    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 8
+    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 10
     for metric in definitions:
         columns = {row["column_name"] for row in rows(
             database, """SELECT column_name FROM information_schema.columns

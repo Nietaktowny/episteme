@@ -57,7 +57,7 @@ def test_ingestions_become_facts_once_and_a_release_replaces_its_row(database):
 def test_the_static_dimensions_are_complete_and_labelled(database):
     tables = [row["t"] for row in database.engine.fetch_all(
         "SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'silver' AND table_name LIKE 'dim\\_%'")]
-    assert len(tables) == 20
+    assert len(tables) == 21
     for table in tables:
         name = table.removeprefix("dim_")
         if name == "probe":
