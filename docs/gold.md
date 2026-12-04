@@ -4,7 +4,7 @@ Gold holds the metrics, and is what consumers read. It is PostgreSQL only, in th
 over [silver](silver.md), so a changed rule needs a migration and no reload. See the
 [data architecture](data-architecture.md#gold-decided). Begun with migration V25; V26 added the metrics beyond the
 daily answers, V27 the [reader](#access), V28 subjects and the splits,
-V29 the knowledge flow of the vault and V30 the growth of Anki areas. What is still to come is in
+V29 the knowledge flow of the vault, V30 the growth of Anki areas and V31 the knowledge held. What is still to come is in
 [Learning and productivity metrics](metrics.md).
 
 | View | One row per | Holds |
@@ -40,6 +40,8 @@ measures can be added over days and over its dimensions. A ratio is divided only
 | `anki.notes_edited.daily` 1 | `anki_notes_edited_daily` | `notes_edited`, `notes_retagged` | subject group, subject, topic, origin |
 | `anki.collection_size.daily` 1 | `anki_collection_size_daily` | `cards` (stock), `cards_added`, `cards_removed`, `cards_moved_in`, `cards_moved_out` | Anki splits without origin |
 | `vault.ankification_waiting.daily` 1 | `vault_ankification_waiting_daily` | `waiting_notes`, `waiting_days`, `with_creation_date` (all stocks); ratio `mean_days_waiting` | Vault splits |
+| `anki.cards_held.daily` 1 | `anki_cards_held_daily` | `mature_cards`, `young_cards` (stocks) | Anki splits |
+| `anki.backlog.daily` 1 | `anki_backlog_daily` | `due_cards`, `overdue_cards`, `overdue_days` (all stocks); ratio `mean_days_overdue` | Anki splits |
 | `vault.notes_created.daily` 2 | `vault_notes_created_split_daily` | `notes_created`, `dated_by_vault`, `dated_by_observation` | `note_type_label`, Vault splits |
 | `vault.sources_consumed.daily` 1 | `vault_sources_consumed_daily` | `sources_consumed` | `kind_label`, Vault splits |
 | `vault.ankified.daily` 1 | `vault_ankified_daily` | `notes_ankified`, `days_to_ankify`, `with_creation_date`; ratio `mean_days_to_ankify` | Vault splits |
@@ -70,6 +72,13 @@ The exact filters and coverage rules are in `gold.metric`.
   added.
 - **Collection size** on a day is the day before, plus added and moved in, less removed and moved out. In a coarser
   split a move within one value appears on both sides.
+- **Held** cards are mature at an interval of 21 days or more and young from 1 to 20 days. New cards, cards in learning
+  or relearning steps and reset cards are neither; suspended cards count. History is rebuilt from the review log, and
+  from the first copy of the collection also from what each copy showed. A card with an interval and no history
+  appears only then. A card deleted before Episteme saw it counts up to its last review, so earlier totals are at
+  least what was held.
+- **Backlog** is the learning, review and relearning cards due on or before a day that are neither suspended nor
+  buried; overdue are those due before it. It starts with the first copy. A day shows the state of its latest copy.
 - **Waiting** Evergreen notes are written ones without an `ankified_date`; their age counts from `created`, where
   stated.
 - **Empty files** are not notes yet: they do not count as created. Empty Evergreen files are the knowledge gaps.
@@ -110,6 +119,11 @@ Measured on 2026-12-04, with V30, on copies of the local collection and vault in
 50 cards deleted, 300 moved and 200 notes edited or retagged in the copy: the metrics gave those figures, and the
 18,464 cards held equalled a direct count. Reading all of the collection size or of the moved cards took under 0.7 s,
 `knowledge_to_cards` 2.9 s and focus 3.1 s, and no process was killed.
+
+Measured on 2026-12-04, with V31, on a copy of the local collection in a PostgreSQL limited to 512 MiB: today's 8,900
+mature and 288 young cards and 445 due cards equalled counts made directly on the collection file, and so did 399
+overdue cards with 14,189 days overdue, once the nine learning cards left from earlier days were counted too. Reading
+all of the cards held took 2.5 s, the backlog 0.3 s, and no process was killed.
 
 ## Focus
 

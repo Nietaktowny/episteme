@@ -410,7 +410,7 @@ def test_every_metric_can_be_queried_by_its_definition(database, collection):
     take(database, collection, FIRST)
     take_vault(database, VAULT)
     definitions = rows(database, "SELECT * FROM gold.metric JOIN gold.metric_query USING (metric_code, metric_version)")
-    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 19
+    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 21
     for metric in definitions:
         columns = {row["column_name"] for row in rows(
             database, """SELECT column_name FROM information_schema.columns
@@ -455,3 +455,40 @@ def test_the_reader_reads_gold_and_nothing_else(database, postgres_url, collecti
     finally:
         database.engine.execute(f"DROP OWNED BY {READER}")
         database.engine.execute(f"DROP ROLE {READER}")
+
+
+def test_cards_held_and_backlog(database, collection):
+    real_card_ids(collection)
+    take(database, collection, FIRST)  # 16 March
+
+    def held():
+        return {k[0][5:]: v for k, v in amounts(database, "anki_cards_held_daily", ("mature_cards", "young_cards"), "day").items()}
+
+    def backlog():
+        return {k[0][5:]: v for k, v in amounts(database, "anki_backlog_daily",
+                                                ("due_cards", "overdue_cards", "overdue_days"), "day").items()}
+
+    # Rebuilt from the review log up to the 15th; on the 16th the copy shows cards that have no history.
+    assert held() == {"03-10": (0, 1), "03-11": (0, 2), "03-12": (1, 1), "03-13": (2, 0), "03-14": (2, 0),
+                      "03-15": (2, 1), "03-16": (3, 2)}
+    assert backlog() == {"03-16": (2, 2, 826)}  # two reviews due on day 100; the buried one waits
+
+    today = 100 + (date(2023, 3, 17) - date(2022, 1, 27)).days  # day 100 of the collection was 27 January 2022
+    ids = [row[0] for row in rows_of(collection, "SELECT id FROM cards ORDER BY id")]
+    later, suspended, deleted = ids[1], ids[8], ids[7]
+    edit(collection, f"UPDATE cards SET due = {today} WHERE id = {later}",
+         f"UPDATE cards SET queue = -1 WHERE id = {suspended}")
+    take(database, collection, FIRST + timedelta(days=1))
+    edit(collection, f"DELETE FROM cards WHERE id = {deleted}")
+    take(database, collection, FIRST + timedelta(days=3))
+
+    found = backlog()
+    assert (found["03-17"], found["03-18"], found["03-19"]) == ((2, 1, 414), (2, 2, 416), (2, 2, 418))
+    found = held()
+    assert found["03-17"] == found["03-18"] == (3, 2) and found["03-19"] == (2, 2)  # suspended cards are still held
+
+    before = [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}")))
+              for name in ("anki_cards_held_daily", "anki_backlog_daily")]
+    silver.rebuild(database.engine)
+    assert [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}")))
+            for name in ("anki_cards_held_daily", "anki_backlog_daily")] == before
