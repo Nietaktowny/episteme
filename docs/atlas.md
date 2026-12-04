@@ -16,6 +16,9 @@ Version 0.11.0, also that day, adds more metrics and the [EpistemeMCP](mcp.md).
 Version 0.12.0, also that day, splits the Anki metrics by subject, topic and deck and adds focus.
 Version 0.12.1, also that day, reads the tasks moved by the Task Archiver plugin (see [Rollout of 0.12.1](#rollout-of-0121)).
 
+Version 0.13.0, also that day, adds the knowledge flow of the vault, how Anki areas grow and Power BI's read access to
+gold (see [Rollout of 0.13.0](#rollout-of-0130)).
+
 ## What the jobs do
 
 | Job | When | What |
@@ -291,3 +294,22 @@ out-of-memory kill on PostgreSQL. Completed tasks by month, all dated by the vau
 May 40, June 15, July 21, August 22, September 54, October 23, November 25. They equal the count on a local copy of
 the vault, plus one each in March, July and August for the three task lines that were given a missing id that day.
 Both Argo CD applications were Synced and Healthy, and an unsigned request to the MCP endpoint got 401.
+
+## Rollout of 0.13.0
+
+All times Warsaw, 2026-12-04. Built from commit `5193e67` as `episteme` `sha256:e9a81743...` and `episteme-mcp`
+`sha256:daa03ccc...`; promoted by atlas-apps commit `03c576c`. Before the release, 2475 tests passed and one
+was skipped, and the upgrade from V28 was rehearsed with the built images.
+
+At 21:44 the migration job applied V29 and V30. A sync started by hand right after (`episteme-sync-manual-0130`)
+succeeded: 937 notes, 313 tasks, 67 changes. Both Argo CD applications were Synced and Healthy, an unsigned request to
+the MCP endpoint got 401, and PostgreSQL recorded no out-of-memory kill.
+
+Checked read-only on the live database:
+
+- `powerbi` and `app_episteme_mcp_main` each read all 31 relations of gold and none of silver, bronze or `episteme`.
+- 19 metrics. Cards held, 18,514, equalled a count of silver. No card had been removed or moved and no note edited
+  since the first copy of the collection.
+- 127 written Evergreen notes, 42 ankified, 85 waiting; 73 open knowledge gaps.
+- As `powerbi`: reading all of the collection size took 0.7 s and `knowledge_to_cards` 1.9 s.
+

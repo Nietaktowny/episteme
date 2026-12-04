@@ -10,7 +10,7 @@ spec:
   template: container
   source:
     repository: github.com/Nietaktowny/episteme
-  image: ghcr.io/nietaktowny/episteme:0.12.1@sha256:bdfd1ccc8cfcbe67f12bb6b9cf6403687f17f909c49e1b19152502c0966416c5
+  image: ghcr.io/nietaktowny/episteme:0.13.0@sha256:e9a817439b9d84a9ed879135247437ee0dafc0a4e886be951c34f56f4001df2f
   deploymentProfile: jobs
   replicas: 0
   jobs:
