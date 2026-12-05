@@ -9,7 +9,7 @@ from episteme.database.models import AppliedMigration
 from episteme.settings import DataSettings
 
 REAL_SQL_DIR = Path(__file__).parents[1] / "src/episteme/database/sql/postgres"
-LATEST_SCHEMA = "35"
+LATEST_SCHEMA = "36"
 
 
 class SandboxEngine(PostgresEngine):
