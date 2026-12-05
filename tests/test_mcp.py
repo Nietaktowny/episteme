@@ -127,7 +127,7 @@ def test_over_http(gold):
 
         tools = call("tools/list")["tools"]
         assert {tool["name"] for tool in tools} == {"list_metrics", "data_status", "query_metric", "dimension_values", "focus",
-                                                  "knowledge_to_cards"}
+                                                  "knowledge_to_cards", "list_items"}
         assert all(tool["annotations"]["readOnlyHint"] for tool in tools)
         answer = call("tools/call", name="query_metric",
                       arguments={"metric": "anki.answers.daily", "period": "total", "from_day": "2023-03-01",
@@ -160,6 +160,46 @@ def test_stock_measures_are_those_of_the_last_day(gold, database):
     ankification = gold.query("vault.ankification.daily", "2026-11-02", "2026-11-04", "total")["rows"][0]
     assert (ankification["evergreen_notes"], ankification["ankified_share"]) == (1, 0.0)
     assert {m["metric"]: m["stock_measures"] for m in gold.list_metrics()}["vault.knowledge_gaps.daily"] == ["open_gaps"]
+
+
+def test_items_are_listed_and_counted(gold, database):
+    vault = dict(VAULT)
+    vault["10_Projects/Stray.md"] = ""
+    take_vault(database, vault, 24)  # 3 November
+    del vault["10_Projects/Stray.md"]
+    take_vault(database, vault, 48)  # 4 November
+
+    for name in ("vault_findings", "anki_findings", "vault_ages"):
+        everything = gold.list_items(name, limit=200)
+        assert everything["total_items"] >= len(everything["rows"]) and everything["source"]["source_code"]
+        label = "waiting_label" if name == "vault_ages" else "finding_label"
+        counted = gold.list_items(name, count_by=[label])
+        assert sum(row["items"] for row in counted["counts"]) == counted["total_items"] == everything["total_items"]
+    opened = gold.list_items("vault_findings", {"item_label": ["Stray"]})
+    closed = gold.list_items("vault_findings", {"item_label": ["Stray"]}, include_closed=True)
+    assert (opened["total_items"], opened["rows"], opened["has_more"]) == (0, [], False)
+    assert closed["total_items"] >= 1 and {row["state_label"] for row in closed["rows"]} == {"Note gone"}
+    every = gold.list_items("anki_findings", limit=200)
+    one = gold.list_items("anki_findings", limit=1)
+    assert (one["total_items"], len(one["rows"]), one["has_more"]) == (every["total_items"], 1, True)
+    past = gold.list_items("anki_findings", limit=1, offset=every["total_items"])
+    assert (past["total_items"], past["rows"], past["has_more"]) == (every["total_items"], [], False)
+    past = gold.list_items("anki_findings", count_by=["finding_label"], offset=50)
+    assert (past["total_items"], past["counts"], past["has_more"]) == (every["total_items"], [], False)
+
+
+@pytest.mark.parametrize("question, said", [
+    ({"name": "notes"}, "The lists are"),
+    ({"name": "vault_findings", "filters": {"since_day": ["2026-11-01"]}}, "cannot be filtered"),
+    ({"name": "anki_findings", "count_by": ["folder_label"]}, "cannot be filtered"),
+    ({"name": "vault_findings", "filters": {"item_label": []}}, "names no value"),
+    ({"name": "vault_findings", "limit": 201}, "limit must be"),
+    ({"name": "vault_findings", "offset": -1}, "offset"),
+    ({"name": "vault_ages", "include_closed": True}, "no closed items"),
+])
+def test_a_list_that_cannot_be_asked_says_why(gold, question, said):
+    with pytest.raises(QuestionError, match=said):
+        gold.list_items(**question)
 
 
 def test_knowledge_beside_cards(gold):

@@ -9,6 +9,7 @@ ObsidianMCP and AnkiMCP remain the tools.
 
 | Tool | Answers |
 |---|---|
+| `list_items` | the findings in the vault and Anki and what waits in the vault, one by one or counted, from the lists beside the metrics ([gold](gold.md#lists-beside-the-metrics)) |
 | `list_metrics` | every metric with its definition, measures, ratios, dimensions and covered days |
 | `data_status` | how current each source is, the last read, open findings and what metrics leave out |
 | `query_metric` | the measures of a metric added up by day, week, month, year or in total, optionally split and filtered by dimensions |
