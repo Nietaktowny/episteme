@@ -27,7 +27,6 @@ spec:
     - {app: anki-collection, bucket: collection}
   env:
     TZ: Europe/Warsaw
-    ANKI__TIMEZONE: Europe/Warsaw
     DATA__SCHEMA: episteme
     DATA__MIGRATIONS: flyway # Atlas runs Flyway before each version; the jobs never migrate.
     ATLAS_SILVER_ANKI: 'on'

@@ -1,7 +1,7 @@
 # Bronze layer
 
 The first layer of the [data architecture](data-architecture.md), in PostgreSQL (migration V20, schema `bronze`).
-The hourly Atlas `sync` loads it before everything else. The older tables work as before.
+The hourly Atlas `sync` loads it before everything else.
 
 The schema name is fixed: one database holds one Episteme warehouse.
 
@@ -52,8 +52,8 @@ An input that would delete at least 25 records of an entity **and** more than 20
 stored, ignored, and the job fails. The same input is not stored again. If the deletions were real:
 
 ```console
-$ episteme bronze ingestions
-$ episteme bronze release 42
+$ python -m episteme.cli.atlas ingestions
+$ python -m episteme.cli.atlas release 42
 ```
 
 Release works until a later input of that source is accepted.

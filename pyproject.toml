@@ -1,45 +1,24 @@
 [project]
 name = "episteme"
 version = "0.1.0"
-description = "Add your description here"
+description = "The historical view of an Obsidian vault and an Anki collection: bronze, silver and gold in PostgreSQL"
 readme = "README.md"
 authors = [
     { name = "Nietaktowny", email = "wojciech.lukasz.mytych@gmail.com" }
 ]
 requires-python = ">=3.15"
 dependencies = [
-    "apscheduler>=3.11.3",
-    "dotenv>=0.9.9",
-    "duckdb>=2.0.0",
-    "mssql>=1.0.1",
-    "pyarrow>=26.0.1",
+    "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.3",
     "pydantic-settings>=2.16.3",
     "pyyaml>=6.0.3",
-    "rich>=15.0.0",
-    "textual>=8.2.8",
-    "typer>=0.29.1",
+    "tzlocal>=5.0",
 ]
-
-[project.scripts]
-episteme = "episteme.__main__:main"
 
 [project.optional-dependencies]
-tui = [
-    "textual>=8.2.8",
-]
-mssql = [
-    "mssql-python>=1.17.0",
-    "pyarrow>=26.0.1",
-]
-postgres = [
-    "psycopg[binary]>=3.3.9",
-    "pyarrow>=26.0.1",
-]
+# The jobs on Atlas, which read the published copies from buckets.
 atlas = [
     "boto3>=1.44.16",
-    "psycopg[binary]>=3.3.9",
-    "pyarrow>=26.0.1",
 ]
 
 [build-system]

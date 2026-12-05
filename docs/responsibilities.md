@@ -24,7 +24,7 @@ over time?**
 
 ## Consumers
 
-Power BI, the read-only [EpistemeMCP](mcp.md), agents, the command line and SQL read Episteme's metrics. They filter,
+Power BI, the read-only [EpistemeMCP](mcp.md), agents and SQL read Episteme's metrics. They filter,
 join and format them. They do not redefine them: no DAX measure or tool decides on its own what counts as an
 answer, a mature card or a covered day.
 
@@ -34,22 +34,17 @@ answer, a mature card or a covered day.
 - Replace the current view of AnkiMCP and ObsidianMCP.
 - Write to the vault or to Anki as part of its service.
 
-## What the code still does beyond this
+## What was removed
 
-| Feature | Decision |
-|---|---|
-| Health rules | Kept as data quality checks and as historical measures, such as open violations over time |
-| Alert delivery to sinks | Not developed further |
-| Creating notes, changing tasks, the TUI, the local scheduler | Frozen: no new features. Writing is to be removed later, as ObsidianMCP covers it |
-
-Removing any of them is a separate change.
+The tool Episteme was before also wrote to the vault, edited tasks, showed a terminal interface, ran its own scheduler
+and sent health alerts, and could store its data in DuckDB or Azure SQL. All of it was removed after 0.18.0, with its
+tables (migration V35). The health rules live on as historical findings in gold; ObsidianMCP covers writing.
 
 ## Order of work
 
 1. This page.
 2. [Bronze](data-architecture.md#path-from-here-proposed): record what cannot be rebuilt later.
 3. Silver, then gold with versioned metrics.
-4. Evidence of upstream freshness for the Anki copy ([proposal](anki-production-readiness.md#minimal-ankicollection-publisher-proposal)).
-5. Read-only access through an EpistemeMCP, then Power BI on the same gold metrics.
+4. Read-only access through an EpistemeMCP, then Power BI on the same gold metrics.
 
 Which metrics answer these, and in which order they are built, is in [Learning and productivity metrics](metrics.md).

@@ -3,10 +3,9 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from postgres_server import opened
 
 from episteme import bronze, silver
-from episteme.database import Database
-from episteme.settings import DataSettings
 
 START = datetime(2026, 11, 2, 9, tzinfo=UTC)
 
@@ -22,7 +21,7 @@ VAULT = {
 
 @pytest.fixture
 def database(postgres_url):
-    with Database(DataSettings(engine="postgres", url=postgres_url)) as database:
+    with opened(postgres_url) as database:
         yield database
 
 

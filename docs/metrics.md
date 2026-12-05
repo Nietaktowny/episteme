@@ -72,7 +72,7 @@ linked to its cards. A card deleted and created again counts as one removed and 
 
 ## Vault and Anki health
 
-The logic of the old [health rules](events.md#health-rules) is kept, as facts: what was found, since when, until when.
+The logic of the old health rules is kept, as facts: what was found, since when, until when.
 Severities, escalation and alerts are not carried over, and a rule with an age limit becomes the age itself (how long
 an Evergreen has gone without ankifying, how long a project has been untouched or paused). History starts at the first
 load.
@@ -129,9 +129,11 @@ opened another.
 | 4. Projects and tasks (done) | projects, project updates, tasks; splits of notes written | monthly counts match the vault |
 | 5. Daily notes and reviews (done) | daily notes, weekly reviews | empty and written days match sampled notes |
 | 6. Vault and Anki health (done) | findings and ages, with history | the same findings as the old rules, differences explained |
-| 7. Afterwards | documentation search and site for the EpistemeMCP, then [Anki freshness](anki-production-readiness.md#minimal-ankicollection-publisher-proposal) | |
 
-Before step 2, 0.12.1 made Episteme read the tasks moved by the Task Archiver plugin (see [Tasks](tasks.md#parsing-and-writing)).
+A seventh step, documentation search and a site for the EpistemeMCP and then evidence of the Anki copy's freshness, was
+dropped by the owner on 2026-12-05.
+
+Before step 2, 0.12.1 made Episteme read the tasks moved by the Task Archiver plugin.
 On a copy of the vault it read 310 tasks instead of about 30, and completed tasks by month matched the vault.
 
 ## What stays incomplete

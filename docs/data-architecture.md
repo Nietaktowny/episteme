@@ -187,14 +187,14 @@ expected to consist of views or materialized views.
 
 ## MCP access (decided)
 
-The EpistemeMCP reads through **its own read-only database user**, separate from the user of the jobs and of the
-laptop. It reads gold.
+The EpistemeMCP reads through **its own read-only database user**, separate from the user of the
+jobs. It reads gold.
 
 ### Guides (proposed)
 
 - The user may select from `gold` only: no bronze or silver, no writes, with a statement timeout and bounded results.
   Gold views run with their owner's rights, so they need no grant on the layers below.
-- The MCP connects directly. It does not open the Episteme facade, which writes its catalogs on startup.
+- The MCP connects directly and shares no code with the jobs.
 - Atlas provides it as `restricted` database access (console 0.30.0): a user without memberships. Episteme grants it
   gold, see [gold layer](gold.md#access).
 
@@ -212,7 +212,7 @@ Decided on 2026-12-04: a vault metric uses the date the vault states, else the t
   "as is" and "as of" give hand-calculated results; triggers refuse what the contracts forbid; a rebuild of silver
   matches the incremental result; every gold metric against hand-calculated values; the MCP user cannot read
   outside gold or write.
-- The new layers are PostgreSQL only. DuckDB and SQL Server get no new layers.
+- The layers are PostgreSQL only.
 
 ## Open decisions
 
@@ -222,25 +222,20 @@ Decided on 2026-12-04: a vault metric uses the date the vault states, else the t
 
 ## What exists today
 
-The [bronze layer](bronze.md) is in the schema `bronze`, the [silver layer](silver.md) in `silver` and the first of the
-[gold layer](gold.md) in `gold`. Everything else is in the schema `episteme`: current mirrors (`notes`, `tasks`, `anki_*`), the
-[event log](events.md), health views, a small star schema and the [daily Anki answers](anki-daily-answers.md)
-tables. The event log page calls `events` "bronze"; that is an earlier, narrower use of the word, and `events` does
-not allow state to be reproduced.
+The [bronze layer](bronze.md) is in the schema `bronze`, the [silver layer](silver.md) in `silver` and the
+[gold layer](gold.md) in `gold`. The schema `episteme` holds only the migration history: the older tables were removed
+after 0.18.0 (migration V35, see [PostgreSQL](postgres.md#the-old-layer)).
 
 ## Path from here (proposed)
 
 1. **Bronze.** Implemented, see [bronze layer](bronze.md).
 2. **Silver.** The static dimensions and the dimension and fact contracts first (written, see [silver layer](silver.md)); then reviews, cards and decks,
    then notes and tasks (written). The rebuild command (written).
-3. **Gold.** Move daily Anki answers here, check it against the current values (written, see [gold layer](gold.md);
-   not yet read by the command line), then add further metrics (the first set written).
+3. **Gold.** Daily Anki answers moved here and checked against the older values, then further metrics (written, see
+   [gold layer](gold.md)).
 4. **Consumers.** The restricted database user in Atlas, then the [EpistemeMCP](mcp.md) (both written), then Power BI.
-5. **Retire** the old tables once nothing reads them: the command line, TUI, health checks and reports use them now.
+5. **Retire** the old tables and the tool that used them (written, migration V35; not yet released).
 
 Current data is disposable until the owner says otherwise, so old tables may be dropped instead of migrated. Declare
 the data important once bronze runs and a restore has been tested.
 
-**Size.** On 2026-12-03 the database was 117 MB of 512 MiB. A first bronze load of roughly 270,000 records, plus
-silver beside the old tables, is likely to use much of the rest. Measure the first load, and expect to raise the
-database size.

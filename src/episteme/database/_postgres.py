@@ -20,7 +20,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Generator, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal
@@ -31,8 +31,13 @@ from pathlib import Path
 from typing import Any, Self
 from urllib.parse import quote, urlsplit, urlunsplit
 
-from episteme.database.engine import DatabaseEngine, Params, Row
 from episteme.settings import DataSettings
+
+Row = dict[str, Any]
+"""A result row: column name to value."""
+
+Params = Mapping[str, Any]
+"""Named query parameters, referenced in SQL as ``$name``."""
 
 logger = logging.getLogger("episteme")
 
@@ -171,7 +176,7 @@ def connection_url(url: str, password: str | None = None) -> str:
     return urlunsplit(parts._replace(netloc=f"{user}:{quote(password, safe='')}@{host}"))
 
 
-class PostgresEngine(DatabaseEngine):
+class PostgresEngine:
     """Stores data in PostgreSQL.
 
     The connection is opened when the engine is created, retrying errors that pass by themselves (see
@@ -183,8 +188,8 @@ class PostgresEngine(DatabaseEngine):
         connection: The open connection. It is in autocommit mode; :meth:`transaction` opens a transaction.
     """
 
-    name = "postgres"
     bulk_rows = 5_000
+    """Most rows to send in one statement that stores many."""
 
     def __init__(
         self,
@@ -222,7 +227,7 @@ class PostgresEngine(DatabaseEngine):
         self.schema = schema.lower()
         self._depth = 0
         self.connection = self._connect(psycopg, url, connect_timeout, sleep, clock)
-        # Rows look like the other engines': JSON as its text, and no Decimal.
+        # JSON is read as its text, and numbers without Decimal.
         for json_type in ("json", "jsonb"):
             self.connection.adapters.register_loader(json_type, TextLoader)
         self.connection.adapters.register_loader("numeric", FloatLoader)
@@ -273,7 +278,7 @@ class PostgresEngine(DatabaseEngine):
 
     @property
     def sql_dir(self) -> Traversable:
-        return files("episteme.database").joinpath("sql", self.name)
+        return files("episteme.database").joinpath("sql", "postgres")
 
     def _query(self, sql: str, params: Params | None) -> tuple[list[str], list[Row]]:
         """Run a statement and read all its rows; no columns for a statement that gives none."""
@@ -309,22 +314,6 @@ class PostgresEngine(DatabaseEngine):
         # Read in full before the first row is yielded: the caller may run another statement between two rows.
         yield from self._query(sql, params)[1]
 
-    def export_parquet(self, sql: str, path: Path, params: Params | None = None) -> int:
-        """Write the rows of a query to a zstd-compressed Parquet file with ``pyarrow``.
-
-        Column types are those of the values (a column without any value is text).
-        """
-        import pyarrow as pa
-        import pyarrow.parquet as pq
-
-        columns, rows = self._query(sql.strip().rstrip(";"), params)
-        table = pa.Table.from_pylist(rows) if rows else pa.table({column: pa.array([], type=pa.string()) for column in columns})
-        table = table.cast(pa.schema([
-            pa.field(field.name, pa.string() if pa.types.is_null(field.type) else field.type) for field in table.schema
-        ]))
-        pq.write_table(table, path, compression="zstd")
-        return table.num_rows
-
     @contextmanager
     def transaction(self) -> Generator[None]:
         if self._depth:  # already inside one: it is the outer one that commits or rolls back
@@ -341,5 +330,16 @@ class PostgresEngine(DatabaseEngine):
         self._depth = 0
         self.connection.execute("COMMIT")
 
+    def fetch_one(self, sql: str, params: Params | None = None) -> Row | None:
+        """The first row of a query, or ``None`` if there is none."""
+        rows = self.fetch_all(sql, params)
+        return rows[0] if rows else None
+
     def close(self) -> None:
         self.connection.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()

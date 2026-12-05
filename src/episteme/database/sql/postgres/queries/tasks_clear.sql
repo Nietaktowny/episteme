@@ -1,1 +1,0 @@
-DELETE FROM tasks RETURNING task_id

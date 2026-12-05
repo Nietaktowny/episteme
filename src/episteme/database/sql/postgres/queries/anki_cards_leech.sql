@@ -1,1 +1,0 @@
-AND is_leech

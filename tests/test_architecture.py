@@ -1,11 +1,9 @@
 """Guards for the dependency direction between Episteme's parts.
 
-    settings             <- used by everyone, imports nothing of Episteme
-    models/              <- shared vocabulary, imports no system
-    obsidian  -> settings, models.obsidian        (knows nothing about the database)
-    anki      -> settings, models.anki            (knows nothing about the database)
-    database  -> settings, models                 (knows nothing about Obsidian)
-    episteme (package root), cli/, tui/           (the only places that know several systems)
+    settings             <- imports nothing of Episteme
+    obsidian, anki       <- readers of the sources; they know nothing about the database
+    database  -> settings                         (knows nothing about the sources)
+    bronze, silver*, cli.atlas                    (the places that know several parts)
 
 The imports are analysed statically (``ast``), so the rules hold without running
 the code. What cannot be seen: dynamic imports such as the engine registry's
@@ -154,19 +152,14 @@ class ImportGraph:
         return module == prefix or module.startswith(f"{prefix}.")
 
 
-# Interfaces on top of Episteme: they compose the systems, so they may import the package root.
-COMPOSING = ("episteme.cli", "episteme.tui")
-
-
 # Each rule lists what a part may depend on. Anything not listed is forbidden.
 RULES: dict[str, set[str]] = {
     "episteme.settings": set(),
-    "episteme.models": {"episteme.models"},
-    "episteme.obsidian": {"episteme.settings", "episteme.models.obsidian", "episteme.obsidian"},
-    "episteme.anki": {"episteme.settings", "episteme.models.anki", "episteme.anki"},
-    "episteme.database": {"episteme.settings", "episteme.models", "episteme.database"},
+    "episteme.obsidian": {"episteme.obsidian"},
+    "episteme.anki": {"episteme.anki"},
+    "episteme.database": {"episteme.settings", "episteme.database"},
 }
-# "episteme" (the package root), "episteme.__main__" and "episteme.cli" have no rule: they compose the parts.
+# "episteme.bronze", the silver loaders and "episteme.cli" have no rule: they compose the parts.
 
 
 @pytest.fixture(scope="module")
@@ -175,13 +168,9 @@ def graph() -> ImportGraph:
 
 
 class TestEpistemeArchitecture:
-    def test_the_graph_sees_the_modules(self, graph: ImportGraph):
-        assert {"episteme", "episteme.settings", "episteme.obsidian", "episteme.database.database",
-                "episteme.models.obsidian", "episteme.models.database"} <= set(graph.files)
-
     def test_the_graph_sees_real_imports(self, graph: ImportGraph):
-        assert "episteme.settings" in graph.imports["episteme.obsidian"]
-        assert "episteme.models.obsidian" in graph.imports["episteme.database.database"]
+        assert "episteme.settings" in graph.imports["episteme.database._postgres"]
+        assert "episteme.obsidian.tasks" in graph.imports["episteme.bronze"]
 
     def test_no_circular_imports(self, graph: ImportGraph):
         assert graph.cycles() == []
@@ -189,32 +178,8 @@ class TestEpistemeArchitecture:
     def test_every_part_depends_only_on_what_it_may(self, graph: ImportGraph):
         assert graph.violations(RULES) == []
 
-    def test_obsidian_knows_nothing_about_the_database(self, graph: ImportGraph):
-        reachable = graph.reachable("episteme.obsidian")
-        assert not {m for m in reachable if m.startswith(("episteme.database", "episteme.models.database"))}
-
-    def test_database_knows_nothing_about_obsidian(self, graph: ImportGraph):
-        for module in (m for m in graph.files if m.startswith("episteme.database")):
-            assert "episteme.obsidian" not in graph.reachable(module), module
-
-    def test_models_import_no_system(self, graph: ImportGraph):
-        for module in (m for m in graph.files if m.startswith("episteme.models")):
-            outside = {d for d in graph.reachable(module) if not d.startswith("episteme.models")}
-            assert outside == set(), module
-
-    def test_only_the_package_root_knows_both_systems(self, graph: ImportGraph):
-        knows_both = {
-            module
-            for module in graph.files
-            if {"episteme.obsidian", "episteme.database"} <= graph.reachable(module)
-        }
-        composing = {m for m in knows_both if not m.startswith(COMPOSING)}
-        assert composing <= {"episteme", "episteme.__main__"}
-
-    def test_no_module_imports_the_package_root(self, graph: ImportGraph):
-        importers = {module for module, imported in graph.imports.items() if "episteme" in imported}
-        outside_cli = {m for m in importers if not m.startswith(COMPOSING)}
-        assert outside_cli <= {"episteme.__main__"}
+    def test_only_the_jobs_reach_the_command_module(self, graph: ImportGraph):
+        assert not [module for module, imported in graph.imports.items() if "episteme.cli.atlas" in imported]
 
 
 @pytest.fixture

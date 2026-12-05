@@ -1,10 +1,10 @@
 # Episteme on Atlas
 
 On [Atlas](https://github.com/Nietaktowny/atlas-template-container/blob/main/docs/atlas.md) Episteme is not a
-running server. It is a scheduled job that fills a PostgreSQL database, which your own CLI and TUI read.
+running server. It is a scheduled job that keeps history in a PostgreSQL database, read through gold.
 `deploy/atlas-app.yaml` is the non-secret draft. Version 0.2.0 was deployed on 2026-12-01.
 Version 0.3.0, deployed the same day, hands the schema to Atlas's Flyway; see [Migrations](#migrations).
-Version 0.4.0, deployed on 2026-12-03, adds [daily Anki answers](anki-daily-answers.md).
+Version 0.4.0, deployed on 2026-12-03, adds daily Anki answers (removed after 0.18.0).
 Version 0.5.0, deployed the same day, adds the [bronze layer](bronze.md).
 Version 0.6.0, deployed on 2026-12-04, adds Anki card text to bronze.
 Version 0.7.0, deployed the same day, begins the [silver layer](silver.md). Version 0.8.1, also that day, replaced the
@@ -32,18 +32,18 @@ Version 0.18.0, the same day, lets the EpistemeMCP list findings and what waits 
 
 | Job | When | What |
 |---|---|---|
-| `sync` | hourly, at :07 | Downloads the notes and the Anki collection, syncs both, runs the health check, sends alerts |
+| `sync` | hourly, at :07 | Downloads the notes and the Anki collection, takes them into [bronze](bronze.md), builds [silver](silver.md) |
 
-PostgreSQL syncs also build [Daily Anki answers](anki-daily-answers.md). The same page covers the V19 rollout and optional private raw retention bucket.
+It runs as `python -m episteme.cli.atlas sync`. A job exits with an error if anything in it failed, so a failed job
+shows in Atlas. With `ATLAS_ANKI_RAW_BUCKET` and `ATLAS_ANKI_RAW_MAX_BYTES` set, it also keeps an accepted copy of the
+collection in a private bucket of its own, within that size; it is not set in the declaration.
 
-Run them as `python -m episteme.cli.atlas sync|health`. A job exits with an error if anything in it
-failed, so a failed job shows in Atlas.
-
-`python -m episteme.cli.atlas rebuild-silver` is run by hand when needed, as a one-off job from the `sync` job with
-its command replaced; see [rebuilding silver](silver.md#rebuilding).
+Run by hand when needed, as a one-off job from the `sync` job with its command replaced:
+`rebuild-silver` ([rebuilding silver](silver.md#rebuilding)), `ingestions [limit]` and `release <id>`
+([loading](bronze.md#loading)).
 
 The weekly `snapshot` job was retired on 2026-12-03: the [bronze layer](bronze.md) records the notes hourly, bodies
-included. Its files stay in the `snapshots` bucket. The `snapshot` command still works but is not scheduled.
+included. Its files stay in the `snapshots` bucket.
 
 ## Where the data comes from
 
@@ -53,8 +53,6 @@ included. Its files stay in the `snapshots` bucket. The `snapshot` command still
 | `collection` bucket of `anki-collection` | AnkiCollection | `collection.anki2` |
 
 Atlas grants Episteme **read** access to both. **Episteme on Atlas never writes to the vault or to Anki.**
-Creating notes and adding, changing or deleting tasks stay on your laptop, on your own vault; Obsidian Sync
-carries them to ObsidianVault, and the next sync picks them up.
 
 Every downloaded file is checked against the publisher's SHA-256. A job refuses a vault copy that:
 
@@ -62,10 +60,8 @@ Every downloaded file is checked against the publisher's SHA-256. A job refuses 
 - holds fewer than 100 notes (`ATLAS_MINIMUM_NOTES`): syncing it would record the others as deleted;
 - has no file times (an older ObsidianVault).
 
-**File times.** A note's modification time is the one ObsidianVault publishes. Its `created_at` is set to the
-same time (`OBSIDIAN__FILE_CREATED_FROM=mtime`), because a downloaded file's own ctime is the moment of the
-download. A note's semantic creation date is, as always, `created` in its frontmatter. Rules that use file
-times are only as good as the times Obsidian Sync keeps on the vault app's disk.
+**File times.** A note's modification time is the one ObsidianVault publishes. A note's semantic creation date is
+`created` in its frontmatter.
 
 ## Migrations
 
@@ -75,8 +71,7 @@ needs an Atlas whose chart orders scheduled jobs after the migration and has `mi
 
 `DATA__MIGRATIONS=flyway` is set for the jobs, so they never migrate: they check that Flyway has applied every
 script they know, and nothing newer, and fail otherwise. Elsewhere the default, `auto`, does the same wherever
-Flyway's history table is (your laptop on the Atlas database), and applies migrations itself where it is not
-(DuckDB, Azure SQL, your own PostgreSQL).
+Flyway's history table is, and applies migrations itself where it is not.
 
 Flyway keeps its history in `flyway_schema_history` and checks that applied scripts were not edited. A script
 must not contain `${...}`, which Flyway would try to fill in.
@@ -90,39 +85,22 @@ An old job that runs while the schema is empty would migrate it itself again, wh
 ## Settings
 
 Atlas provides `DATABASE_URL`, `S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-`OBSIDIAN_VAULT_S3_BUCKET_VAULT`, `ANKI_COLLECTION_S3_BUCKET_COLLECTION` and `S3_BUCKET_SNAPSHOTS`. The
-runner turns them into Episteme's settings. Set `ALERTS__SINKS` and the other Episteme settings as usual, as
-sealed secrets if they hold a token. `HEARTBEAT_URL` (sealed, optional) is an Atlas check-in: only `sync`
-reports to it, success or failure.
+`OBSIDIAN_VAULT_S3_BUCKET_VAULT` and `ANKI_COLLECTION_S3_BUCKET_COLLECTION`. The runner takes `DATA__URL` from
+`DATABASE_URL`. `ATLAS_SILVER_ANKI=on` builds silver for Anki; `ATLAS_MINIMUM_NOTES` (100) guards against a partial
+vault. `HEARTBEAT_URL` (sealed, optional) is an Atlas check-in: only `sync` reports to it, success or failure.
 
 Job logs name notes when something about them goes wrong. Atlas shows logs only to its owner.
 
-## Your laptop
+The jobs are the **only** writers of this database. To read it from elsewhere, add an external user in the Atlas console
+and connect with `sslmode=verify-full&sslrootcert=<your system's CA bundle>`; grant such a reader gold
+([access](gold.md#access)).
 
-The jobs are the **only** thing that should sync into this database. A sync from the laptop would read file
-times differently from the jobs and make every note look changed.
+## Retiring the old layer (not yet released)
 
-1. In the Atlas console, make the database public and add an external user with **write** access. Episteme
-   needs to write its rule catalog and the actions it takes; it does not need to create anything.
-2. Install the driver: `uv sync --extra postgres`.
-3. In `.env`:
-
-        DATA__ENGINE=postgres
-        DATA__URL=postgresql://<user>@<host>:5432/<database>?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt
-        DATA__PASSWORD=<password>
-        DATA__SCHEMA=episteme
-        SCHEDULER__ENABLED=false
-
-   `sslrootcert` is your system's bundle of trusted certificates (the path above is Fedora's and Debian's).
-   The driver in `psycopg[binary]` brings its own OpenSSL, which may not find that bundle by itself, so
-   `sslrootcert=system` can fail with "certificate verify failed". Name the bundle; do not weaken
-   verification to make a connection work. TLS ends at the Atlas proxy, so inside the database
-   `pg_stat_ssl` shows these connections as unencrypted although your side is encrypted.
-
-Use `overview`, `health`, `tasks list`, `db sql` and the TUI as before. **Do not run `sync`.** Task and note
-commands write to your local vault; their effect appears in the database after the next Atlas sync.
-
-A new version of Episteme with a new migration must reach Atlas first: the external user cannot migrate.
+The release after 0.18.0 removes the older tool and, with migration V35, its tables, views and functions. After V35 is
+applied, 0.18.0 refuses the database, so a rollback needs a restore. Version 1 of the daily Anki answers goes with its
+recorded runs; bronze, silver, gold and their readers are not touched. A laptop `.env` that points the older tool at
+this database stops working: the views it read are gone.
 
 ## First deployment
 
@@ -155,7 +133,7 @@ The next `sync` started by its schedule, at 17:07 Warsaw time,
 succeeded on 0.3.0 with no changes. A migration that fails part way through a new script was not tried on Atlas.
 
 **Daily Anki answers (0.4.0).** Deployed on 2026-12-03 (atlas-apps `18e0003`, image digest `sha256:de43bc94...`).
-The owner declared current Episteme data disposable, so the [staging procedure](anki-atlas-staging.md), the
+The owner declared current Episteme data disposable, so the staging procedure, the
 production restore rehearsal and the resource measurements on Atlas were skipped, and the schedules were not
 paused. Flyway applied V19. Two `sync` runs started by hand (18:08 Warsaw time) validated runs 1 and 2: 232,014
 review revisions and 1,363 daily value rows, unchanged by the second run, as was the metric checksum. The metric
@@ -289,8 +267,7 @@ used 58 MiB of its 192. Over its whole range, recall of due reviews was 89 % and
 
 ## Not yet verified
 
-Alert delivery (no sinks are configured), the CLI's write commands
-and the TUI against the Atlas database, restoring to a chosen moment in the past, and an OAuth client connected to the
+Restoring to a chosen moment in the past, and an OAuth client connected to the
 EpistemeMCP.
 
 ## Rollout of 0.12.1
