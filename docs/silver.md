@@ -93,7 +93,7 @@ that add to 1; a subject without a listed group is `Ungrouped`. The Anki splits 
 
 | Table | One row per | Notes |
 |---|---|---|
-| `dim_note` | version of a note | path, title, folder, type, status, kind, lane, domain, topics, links, source properties and dates; of a project, its log days and Definition of Done boxes; words of a daily note's Thoughts and of a review's My review; the range a note states |
+| `dim_note` | version of a note | path, title, folder, type, status, kind, lane, domain, topics, links, source properties and dates; of a project, its log days and Definition of Done boxes; words of a daily note's Thoughts and of a review's My review; the range, last review, review cycle and parent a note states |
 | `dim_task` | version of a task with an id | text, note, priority, recurrence, creation date |
 | `dim_lane` | version of a lane | whether a note in `20_Lanes` defines it, and which |
 | `dim_domain`, `dim_topic` | cleaned value | |
@@ -131,8 +131,10 @@ that add to 1; a subject without a listed group is `Ungrouped`. The Anki splits 
 
 ### Findings
 
-A finding is a live row of `reject` for a note (by path) or a task (by id). It disappears, soft-deleted, when the
-vault is fixed. `rejected_value` holds what the note says.
+A finding is a row of `reject` for a note (by path), a task (by id) or an Anki note (by id). While it lasts the row
+is live; when the vault or the collection no longer shows it, the row is soft-deleted and `resolved_ingestion_id` says
+by which ingestion. `silver.finding_episode` joins the rows of one finding into the time it lasted, also across a
+rename or a change of its value. `rejected_value` holds what the note says.
 
 | `reason_code` | Meaning |
 |---|---|
@@ -144,6 +146,16 @@ vault is fixed. `rejected_value` holds what the note says.
 | `not_canonical_form` | A lane not written as a link, or a domain or topic not in `lowercase_snake_case` |
 | `invalid_value`, `invalid_date` | A status, kind, year or date the property does not allow |
 | `duplicate_task_id` | Two tasks share an id |
+| `missing_value` | No `created` date on a typed note of a template 1.1 or later (not in `_system`), no `kind` on a source, no `closed_date` on a done or abandoned project, no range on a weekly review of 1.1 or later |
+| `unexpected_value` | A `closed_date` on an active or paused project |
+| `inverted_range`, `not_a_list` | A range that ends before it starts; `topics` that are not a list |
+| `unknown_link` | A `parent` link that leads to no note |
+| `untyped_note`, `empty_note`, `duplicate_content` | Outside the archive: no type (not in `_system` or the inbox), an empty file that is not an Evergreen placeholder, the same text as another note |
+| `no_subject`, `empty_first_field`, `empty_field`, `duplicate_front` | Of Anki notes: no `domain::` tag, empty fields, the same first field as another note of the type |
+
+`invalid_value` also covers a type the vault does not register, a review cycle other than weekly or monthly; `parent`
+not written as one link is `not_canonical_form`; the properties `updated`, `lane_tag`, `related` and `ankified` are
+`deprecated_property`, like `area`.
 
 Templates are not checked, apart from whether their properties can be read. Archived notes are checked: join
 `dim_note.is_archived` to leave them out, since the vault does not migrate history.

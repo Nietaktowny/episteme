@@ -229,7 +229,13 @@ def test_inconsistencies_are_flagged_and_cleared_when_fixed(database):
     fixed["20_Lanes/1_Relationships.md"] = ""
     fixed["40_Archive/Old.md"] = "---\ntype: project\nstatus: done\nlane: '[[1_Relationships]]'\n---\n"
     take(database, fixed, 1)
-    assert {name for name, *_ in findings(database)} == {"Web.md", "Star schema.md", "t.md"}
+    assert {(name, reason) for name, _, reason, _ in findings(database) if name in ("Old.md", "1_Relationships.md")} == {
+        ("Old.md", "missing_value"), ("1_Relationships.md", "empty_note")}  # done without a date; the lane note is empty
+    assert {name for name, *_ in findings(database)} == {
+        "Web.md", "Star schema.md", "t.md", "Old.md", "1_Relationships.md"}
+    (gone,) = rows(database, """SELECT resolved_ingestion_id > ingestion_id AS ended FROM silver.reject
+        WHERE is_deleted AND reason_code = 'unknown_lane'""")
+    assert gone["ended"]
     assert note(database, "40_Archive/Old.md")["lane_label"] == "Relationships"
     (lane,) = rows(database, "SELECT * FROM silver.lane_current WHERE lane_code = 'relationships'")
     assert lane["is_defined"] and lane["lane_sort"] == "1_relationships"
@@ -244,4 +250,4 @@ def test_repeated_task_ids_are_flagged_and_equal_texts_told_apart(database):
     silver.load(database.engine)
     labels = rows(database, "SELECT task_label FROM silver.task_current WHERE task_key > 0 ORDER BY 1")
     assert [row["task_label"] for row in labels] == ["Same (created 1 Nov 2026)", "Same (id x)", "Same (id y#2)"]
-    assert findings(database) == {("y#2", "id", "duplicate_task_id", "y")}
+    assert findings(database) == {("y#2", "id", "duplicate_task_id", "y"), ("a.md", "type", "untyped_note", "")}
