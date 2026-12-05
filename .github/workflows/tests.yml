@@ -71,7 +71,7 @@ jobs:
           import boto3, psycopg, tzlocal
           from episteme.cli import atlas
           assert os.getuid() == 10001
-          assert Path("/app/src/episteme/database/sql/postgres/migrations/V35__drop_old_layer.sql").is_file()
+          assert Path("/app/src/episteme/database/sql/postgres/migrations/V36__gold_calendar.sql").is_file()
           '
           mkdir -p candidate
           docker save "$image" | gzip -1 > candidate/image.tar.gz

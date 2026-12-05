@@ -4,7 +4,7 @@ Gold holds the metrics, and is what consumers read. It is PostgreSQL only, in th
 over [silver](silver.md), so a changed rule needs a migration and no reload. See the
 [data architecture](data-architecture.md#gold-decided). Begun with migration V25; V26 added the metrics beyond the
 daily answers, V27 the [reader](#access), V28 subjects and the splits,
-V29 the knowledge flow of the vault, V30 the growth of Anki areas, V31 the knowledge held, V32 projects and tasks, V33 daily notes and weekly reviews and V34 vault and Anki health. What is still to come is in
+V29 the knowledge flow of the vault, V30 the growth of Anki areas, V31 the knowledge held, V32 projects and tasks, V33 daily notes and weekly reviews, V34 vault and Anki health and V36 the [calendar](#calendar). What is still to come is in
 [Learning and productivity metrics](metrics.md).
 
 | View | One row per | Holds |
@@ -20,6 +20,29 @@ V29 the knowledge flow of the vault, V30 the growth of Anki areas, V31 the knowl
 
 `freshness` is `recent` if the latest data in silver was observed within two hours, else `stale`; `missing` if there is
 none. It describes when Episteme read the published copy, not whether Anki was synced to it.
+
+## Calendar
+
+`gold.calendar` is one date table for all metrics: one row per day, without gaps, from 1 January of the first year any
+metric has a day to 31 December of the present year. It holds `day`, the labels and sort keys the metric views repeat
+(`day_label`, `weekday_label`, `weekday_sort`, `week_label`, `week_sort`, `month_label`, `month_sort`, `year_label`,
+`year_sort`), and `quarter_label`, `quarter_sort` and `is_weekend`. Weeks are ISO weeks, so a week label may name
+another year than the day's. It says nothing about coverage: that differs between sources and stays with each metric. A
+day in the calendar without a row in a metric is unknown for that metric, not zero.
+
+The metric views keep their own calendar columns, so a single metric can be read without a join.
+
+In Power BI:
+
+1. Import `gold.calendar` and mark it as the date table, on `day`.
+2. Relate `calendar[day]`, one to many and filtering one way, to `day` of each metric view you import. For the lists
+   beside the metrics, relate it to `since_day`.
+3. Sort each label by its key: `weekday_label` by `weekday_sort`, `week_label` by `week_sort`, `month_label` by
+   `month_sort`, `quarter_label` by `quarter_sort`.
+4. Take dates in visuals and slicers from the calendar, and hide the date columns of the metric views. Switch off
+   **Auto date/time**, which would add hidden date tables of its own.
+
+A stock, such as mature cards, still must not be added over the days of a month or a year: take its value on one day.
 
 ## Metrics
 

@@ -728,3 +728,31 @@ def test_anki_findings_and_card_health(database, collection):
     before = [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names]
     silver.rebuild(database.engine)
     assert [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names] == before
+
+
+def test_one_calendar_holds_every_day_of_every_metric(database, collection):
+    assert rows(database, "SELECT * FROM gold.calendar") == []  # nothing loaded: no days
+    real_card_ids(collection)
+    take(database, collection, FIRST)
+    take_vault(database, VAULT)
+    calendar = rows(database, "SELECT * FROM gold.calendar ORDER BY day")
+    days = [row["day"] for row in calendar]
+    assert days == [days[0] + timedelta(days=n) for n in range(len(days))]  # no gaps, each day once
+    assert (days[0].month, days[0].day, days[-1].month, days[-1].day) == (1, 1, 12, 31)
+    assert days[-1].year >= date.today().year
+    labels = {row["day"]: row for row in calendar}
+    shared = ("day_label", "weekday_label", "weekday_sort", "week_label", "week_sort", "month_label", "month_sort",
+              "year_label", "year_sort")
+    used = 0
+    relations = {row["relation_name"] for row in rows(database, "SELECT relation_name FROM gold.metric")}
+    relations |= {row["table_name"] for row in rows(database, "SELECT table_name FROM information_schema.columns "
+                  "WHERE table_schema = 'gold' AND column_name = 'day' AND table_name <> 'calendar'")}
+    for relation in sorted(relations):
+        for row in rows(database, f"SELECT DISTINCT day, {', '.join(shared)} FROM gold.{relation}"):
+            assert {name: labels[row["day"]][name] for name in shared} == {name: row[name] for name in shared}, relation
+            used += 1
+    assert used > 50 and min(days).year == 2023  # the year the sample's first card was added
+    for listed in ("vault_findings", "anki_findings", "vault_ages"):
+        assert {row["since_day"] for row in rows(database, f"SELECT since_day FROM gold.{listed}")} <= set(labels), listed
+    weekend = labels[date(2023, 3, 18)]
+    assert (weekend["is_weekend"], weekend["quarter_label"], weekend["quarter_sort"]) == (True, "Q1 2023", 20231)
