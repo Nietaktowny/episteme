@@ -18,7 +18,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from episteme.database._postgres import PostgresEngine
-from episteme.obsidian.tasks import ObsidianTasksManager
+from episteme.obsidian.tasks import iter_task_lines
 from episteme.settings import DEFAULT_FORCED_TYPE_BY_FOLDER, DEFAULT_TYPE_BY_FOLDER
 
 #: The folder whose notes define the lanes.
@@ -138,7 +138,7 @@ def links(text: str, properties: Any = None) -> list[str]:
             for item in value:
                 walk(item)
 
-    for line in ObsidianTasksManager.iter_task_lines(text):  # the lines outside code blocks
+    for line in iter_task_lines(text):  # the lines outside code blocks
         line = _INLINE_CODE.sub(" ", line)
         walk(line)
         for match in _MARKDOWN_LINK.finditer(line):
@@ -196,7 +196,7 @@ def project_sections(body: str) -> tuple[list[date], int, int]:
         ([], 0, 0)
     """
     section, entries, boxes, ticked = "", set(), 0, 0
-    for line in ObsidianTasksManager.iter_task_lines(body):
+    for line in iter_task_lines(body):
         heading = _HEADING.match(line)
         if heading:
             level, title = len(heading[1]), heading[2]
@@ -231,7 +231,7 @@ def section_words(body: str, title: str, prompts: bool = False) -> int | None:
         True
     """
     words, inside, found = 0, False, False
-    for line in ObsidianTasksManager.iter_task_lines(body):
+    for line in iter_task_lines(body):
         heading = _HEADING.match(line)
         if heading:
             if len(heading[1]) == 1:

@@ -4,19 +4,18 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from postgres_server import opened
 from anki_collection import local_ms, sample_collection, text, uint
 
 from episteme import bronze, silver, silver_anki
 from episteme.anki import AnkiSnapshot
-from episteme.database import Database
-from episteme.settings import DataSettings
 
 FIRST = datetime(2023, 3, 16, 12, tzinfo=UTC)
 
 
 @pytest.fixture
 def database(postgres_url):
-    with Database(DataSettings(engine="postgres", url=postgres_url)) as database:
+    with opened(postgres_url) as database:
         yield database
 
 

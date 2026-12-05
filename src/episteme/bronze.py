@@ -10,6 +10,7 @@ import json
 import math
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -18,9 +19,8 @@ import yaml
 
 from episteme.anki import AnkiSnapshot
 from episteme.database._postgres import PostgresEngine
-from episteme.models.events import producer
-from episteme.models.obsidian import MarkdownNote, Task, _FrontmatterLoader
-from episteme.obsidian.tasks import ObsidianTasksManager
+from episteme.obsidian import _FrontmatterLoader, split_frontmatter
+from episteme.obsidian.tasks import Task, iter_numbered_task_lines
 
 #: Version of the payloads of each source system. Raise it when the shape of a payload changes.
 PAYLOAD_VERSIONS = {"obsidian": 1, "anki": 2}
@@ -128,7 +128,7 @@ def note_record(path: str, data: bytes, mtime_ms: int) -> tuple[Record, list[tup
         text, lossy = data.decode("utf-8", "replace"), True
     if "\0" in text:
         text, lossy = text.replace("\0", "�"), True
-    yaml_text, body = MarkdownNote.split_frontmatter(text)
+    yaml_text, body = split_frontmatter(text)
     frontmatter, error = None, None
     try:
         parsed = yaml.load(yaml_text, Loader=_FrontmatterLoader) if yaml_text else None
@@ -152,7 +152,7 @@ def note_record(path: str, data: bytes, mtime_ms: int) -> tuple[Record, list[tup
     }
     first_line = text.count("\n", 0, len(text) - len(body)) + 1
     tasks = []
-    for number, line in ObsidianTasksManager.iter_numbered_task_lines(body, first_line):
+    for number, line in iter_numbered_task_lines(body, first_line):
         task = Task.from_markdown(line, path, number)
         if task is not None and task.id_saved:
             tasks.append((number, task))
@@ -191,6 +191,14 @@ def anki_records(snapshot: AnkiSnapshot) -> Iterator[Record]:
             payload["body_hash"] = sha256(body.encode("utf-8"))
             payload["lossy"] = body != text
         yield Record(entity, key, _storable(payload), body)
+
+
+def producer() -> str:
+    """The Episteme version that took an input in."""
+    try:
+        return f"episteme {version('episteme')}"
+    except PackageNotFoundError:  # running from a checkout that is not installed
+        return "episteme unknown"
 
 
 _LAST_ACCEPTED = """SELECT * FROM bronze.ingestion

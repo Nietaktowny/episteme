@@ -99,7 +99,7 @@ def main(image: str, server: str) -> None:
             S3.buckets = {"vault": vault_objects(), "anki": collection_objects(Path(folder))}
         settings = {"DATABASE_URL": database, "S3_ENDPOINT": f"http://127.0.0.1:{s3.server_address[1]}", "AWS_REGION": "garage",
                     "AWS_ACCESS_KEY_ID": "test", "AWS_SECRET_ACCESS_KEY": "test-secret", "OBSIDIAN_VAULT_S3_BUCKET_VAULT": "vault",
-                    "ANKI_COLLECTION_S3_BUCKET_COLLECTION": "anki", "S3_BUCKET_SNAPSHOTS": "snapshots", "ANKI__TIMEZONE": "Europe/Warsaw"}
+                    "ANKI_COLLECTION_S3_BUCKET_COLLECTION": "anki", "ATLAS_SILVER_ANKI": "on", "DATA__MIGRATIONS": "auto"}
 
         def job(command: str) -> str:
             # As on Atlas: read-only root, numeric user, no capabilities, bounded /tmp, and the memory limit.
@@ -121,16 +121,14 @@ def main(image: str, server: str) -> None:
 
         job("sync")
         second = job("sync")
-        assert "sync: 0 change(s)" in second, "a fresh download must not look like a change"
-        job("health")
-        job("snapshot")
-        assert [key for key in S3.buckets["snapshots"] if key.endswith(".parquet")]
+        assert "sync: 0 record(s) changed" in second, "a fresh download must not look like a change"
         with psycopg.connect(database) as db:
-            counts = db.execute("SELECT (SELECT count(*) FROM episteme.notes), (SELECT count(*) FROM episteme.tasks), "
-                                "(SELECT count(*) FROM episteme.anki_cards), (SELECT count(*) FROM episteme.anki_reviews)").fetchone()
-        print("stored notes, tasks, cards, reviews:", counts)
-        assert counts == (NOTES, NOTES // 4, CARDS, counts[3]) and counts[3] >= REVIEWS - 5
-        print("Atlas image sync/health/snapshot/non-root/read-only checks passed")
+            counts = db.execute("SELECT (SELECT count(*) FROM silver.dim_note WHERE is_current AND NOT is_deleted AND note_sk > 0), "
+                                "(SELECT count(*) FROM silver.dim_card WHERE is_current AND NOT is_deleted AND card_sk > 0), "
+                                "(SELECT count(*) FROM gold.anki_answers_daily)").fetchone()
+        print("silver notes, cards, gold answer days:", counts)
+        assert counts[:2] == (NOTES, CARDS) and counts[2] > 0
+        print("Atlas image sync/non-root/read-only checks passed")
     finally:
         s3.shutdown()
         with psycopg.connect(server, autocommit=True) as admin:

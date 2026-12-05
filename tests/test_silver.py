@@ -4,19 +4,18 @@ from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
+from postgres_server import opened
 from test_atlas import job as atlas_job  # noqa: F401
 from test_atlas import restored_environment  # noqa: F401
 
 from episteme import bronze, silver
-from episteme.database import Database
-from episteme.settings import DataSettings
 
 START = datetime(2026, 10, 24, 22, 30, tzinfo=UTC)  # 00:30 on the 25th in Warsaw
 
 
 @pytest.fixture
 def database(postgres_url):
-    with Database(DataSettings(engine="postgres", url=postgres_url)) as database:
+    with opened(postgres_url) as database:
         yield database
 
 
@@ -116,8 +115,8 @@ def test_the_dimension_contract_keeps_versions(database):
         engine.execute(insert, {"label": "d", "from": START, "gone": False})
 
 
-@pytest.mark.parametrize("atlas_job", ["postgres"], indirect=True)
 def test_the_sync_job_loads_silver_and_survives_its_failure(atlas_job, monkeypatch):  # noqa: F811
+    monkeypatch.delenv("ATLAS_SILVER_ANKI")
     assert atlas_job("sync") == 0
     with atlas_job.database() as database:
         assert len(facts(database)) == 2

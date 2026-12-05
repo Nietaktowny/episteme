@@ -11,8 +11,7 @@ import pytest
 
 from anki_collection import sample_collection
 from episteme.cli import atlas
-from episteme.database import Database
-from episteme.settings import DataSettings
+from postgres_server import opened
 
 NOW = datetime.now(UTC)
 EDITED = int(datetime(2025, 3, 4, 5, 6, 7, tzinfo=UTC).timestamp() * 1000)
@@ -128,22 +127,16 @@ def restored_environment():
     os.environ.update(saved)
 
 
-@pytest.fixture(params=["duckdb", "postgres"])
-def job(restored_environment, request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+@pytest.fixture
+def job(restored_environment, postgres_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Run jobs as Atlas does: only environment variables, and no .env file within reach."""
     monkeypatch.setattr(atlas.time, "sleep", lambda _seconds: None)
     monkeypatch.chdir(tmp_path)  # Episteme reads .env from the working directory: never the developer's
     for name in list(os.environ):
-        if name.startswith(("DATA__", "ANKI__", "OBSIDIAN__", "SCHEDULER__", "ALERTS__", "HEALTH__")) or name == "DATABASE_URL":
+        if name.startswith(("DATA__", "ATLAS_")) or name == "DATABASE_URL":
             monkeypatch.delenv(name)
     environment = {"OBSIDIAN_VAULT_S3_BUCKET_VAULT": "vault", "ANKI_COLLECTION_S3_BUCKET_COLLECTION": "anki",
-                   "S3_BUCKET_SNAPSHOTS": "mine", "ATLAS_MINIMUM_NOTES": "2", "ANKI__TIMEZONE": "Europe/Warsaw"}
-    if request.param == "postgres":
-        environment["DATABASE_URL"] = request.getfixturevalue("postgres_url")
-        settings = DataSettings(engine="postgres", url=environment["DATABASE_URL"])
-    else:
-        environment["DATA__URL"] = str(tmp_path / "episteme.duckdb")
-        settings = DataSettings(url=environment["DATA__URL"])
+                   "ATLAS_MINIMUM_NOTES": "2", "ATLAS_SILVER_ANKI": "on", "DATABASE_URL": postgres_url}
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
     buckets = Buckets()
@@ -154,31 +147,33 @@ def job(restored_environment, request: pytest.FixtureRequest, tmp_path: Path, mo
 
     class Job:
         def __init__(self):
-            self.buckets, self.calls = buckets, calls
+            self.buckets, self.calls, self.url = buckets, calls, postgres_url
 
-        def __call__(self, command: str) -> int:
-            return atlas.main([command], environment=os.environ, s3=buckets)
+        def __call__(self, *arguments: str) -> int:
+            return atlas.main(list(arguments), environment=os.environ, s3=buckets)
 
-        def database(self) -> Database:
-            return Database(settings)
+        def database(self):
+            return opened(self.url)
+
+        def one(self, sql: str) -> dict:
+            with opened(self.url) as database:
+                return database.engine.fetch_one(sql)
 
     return Job()
+
+
+NOTES = "SELECT count(*) AS n FROM bronze.state_at('obsidian', (SELECT max(ingestion_id) FROM bronze.ingestion WHERE source_system = 'obsidian')) WHERE entity = 'note'"
+CARDS = "SELECT count(*) AS n FROM silver.dim_card WHERE is_current AND NOT is_deleted AND card_sk > 0"
 
 
 class TestJobs:
     def test_a_second_sync_of_an_unchanged_publication_changes_nothing(self, job, caplog):
         caplog.set_level("INFO")
         assert job("sync") == 0
-        with job.database() as database:
-            first = database.overview()
-            stored = {str(note.path): (note.created_at, note.updated_at) for note in database.iter_notes()}
-        assert first.obsidian.notes == 5 and first.obsidian.tasks == 1 and first.anki.cards > 0
+        assert job.one(NOTES)["n"] == 5 and job.one(CARDS)["n"] > 0
         caplog.clear()
         assert job("sync") == 0
-        assert "sync: 0 change(s)" in caplog.text, "fresh downloads must not look like changes"
-        with job.database() as database:
-            assert {str(n.path): (n.created_at, n.updated_at) for n in database.iter_notes()} == stored
-        assert all(created == updated for created, updated in stored.values())
+        assert "sync: 0 record(s) changed" in caplog.text, "fresh downloads must not look like changes"
 
     def test_an_edit_and_a_deletion_are_seen(self, job):
         assert job("sync") == 0
@@ -187,36 +182,98 @@ class TestJobs:
         changed["00_Inbox/Zażółć 1.md"] += " edited"
         job.buckets.publish_vault(changed, updated=NOW + timedelta(seconds=1))  # every publication has its own time
         assert job("sync") == 0
-        with job.database() as database:
-            assert database.count_notes() == 4
-            kinds = {event.event_type for event in database.iter_events(system="obsidian")}
-        assert {"note.updated", "note.deleted"} <= kinds
-
-    def test_a_snapshot_goes_to_the_apps_own_bucket_and_not_into_the_vault(self, job):
-        assert job("snapshot") == 0
-        stored = [key for bucket, key in job.buckets.objects if bucket == "mine"]
-        assert len(stored) == 1 and stored[0].startswith("snapshots/notes_") and stored[0].endswith(".parquet")
-        assert job.buckets.objects["mine", stored[0]][:4] == b"PAR1"
-        assert not [key for bucket, key in job.buckets.objects if bucket == "vault" and key.endswith(".parquet")]
-
-    def test_health_runs_on_the_stored_data(self, job):
-        assert job("sync") == 0
-        job.buckets.reads.clear()
-        assert job("health") == 0 and job.buckets.reads == []
+        assert job.one(NOTES)["n"] == 4
 
     def test_only_the_sync_checks_in_and_a_failure_is_reported(self, job, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setenv("HEARTBEAT_URL", "https://atlas.invalid/hb/x")
-        assert job("sync") == 0 and job("health") == 0
+        assert job("sync") == 0 and job("ingestions") == 0
         job.buckets.publish_vault(vault(), updated=NOW - timedelta(days=1))
         assert job("sync") == 1
         assert [call for call in job.calls if call[0]] == [("https://atlas.invalid/hb/x", True), ("https://atlas.invalid/hb/x", False)]
 
     def test_a_broken_collection_fails_the_job_but_keeps_the_stored_data(self, job):
         assert job("sync") == 0
+        cards = job.one(CARDS)["n"]
         job.buckets.objects["anki", "collection.anki2"] = b"corrupt"
         assert job("sync") == 1
-        with job.database() as database:
-            assert database.overview().anki.cards > 0
+        assert job.one(CARDS)["n"] == cards
 
-    def test_an_unknown_command_is_refused(self, job):
-        assert atlas.main(["sync", "now"], environment={}, s3=job.buckets) == 2
+    def test_the_inputs_can_be_listed(self, job, capsys):
+        assert job("sync") == 0
+        capsys.readouterr()
+        assert job("ingestions", "5") == 0
+        listed = [line.split("\t") for line in capsys.readouterr().out.splitlines()]
+        assert sorted((row[1], row[2]) for row in listed) == [("anki", "accepted"), ("obsidian", "accepted")]
+
+    def test_a_quarantined_input_can_be_released(self, job, capsys):
+        job.buckets.publish_vault(vault(100))
+        assert job("sync") == 0
+        job.buckets.publish_vault(vault(3), updated=NOW + timedelta(seconds=1))
+        assert job("sync") == 1
+        held = job.one("SELECT max(ingestion_id) AS id FROM bronze.ingestion WHERE status = 'quarantined'")["id"]
+        capsys.readouterr()
+        assert job("release", str(held)) == 0
+        assert capsys.readouterr().out.startswith(f"Released ingestion {held} of obsidian.")
+        assert job("release", str(held)) == 1
+
+    def test_only_an_accepted_collection_is_retained(self, job, monkeypatch: pytest.MonkeyPatch):
+        kept = []
+        monkeypatch.setattr(atlas, "_retain_anki_copy", lambda *arguments: kept.append(arguments[1]))
+        monkeypatch.setenv("ATLAS_ANKI_RAW_BUCKET", "raw")
+        monkeypatch.setenv("ATLAS_ANKI_RAW_MAX_BYTES", "1000000")
+        assert job("sync") == 0 and kept == ["raw"]
+        job.buckets.objects["anki", "collection.anki2"] = b"corrupt"
+        assert job("sync") == 1 and kept == ["raw"]
+
+    def test_a_second_writer_is_refused(self, job):
+        from episteme.database._postgres import PostgresEngine
+        from episteme.settings import DataSettings
+
+        holder = PostgresEngine.from_settings(DataSettings(url=job.url))
+        try:
+            atlas._take_writer_lock(holder)
+            assert job("sync") == 1
+        finally:
+            holder.close()
+
+    @pytest.mark.parametrize("arguments", [["sync", "now"], ["health"], ["snapshot"], ["release"], ["release", "x"], []])
+    def test_an_unknown_command_is_refused(self, job, arguments):
+        assert atlas.main(arguments, environment={}, s3=job.buckets) == 2
+
+
+def test_retention_expires_deduplicates_and_keeps_to_its_budget(tmp_path):
+    start = datetime(2026, 3, 20, tzinfo=UTC)
+
+    class Archive:
+        def __init__(self):
+            self.items = {
+                "anki-raw/" + "a" * 64 + ".anki2": (start - timedelta(days=31), 10),
+                "anki-raw/" + "b" * 64 + ".anki2": (start - timedelta(days=10), 10),
+                "anki-raw/unmanaged.txt": (start - timedelta(days=31), 10),
+            }
+
+        def get_paginator(self, operation):
+            assert operation == "list_objects_v2"
+            return self
+
+        def paginate(self, Bucket, Prefix):
+            yield {"Contents": [{"Key": key, "LastModified": stamp, "Size": size}
+                                for key, (stamp, size) in self.items.items()]}
+
+        def delete_object(self, Bucket, Key):
+            del self.items[Key]
+
+        def upload_file(self, filename, bucket, key):
+            assert key not in self.items
+            self.items[key] = (start, 5)
+
+    path = tmp_path / "source.anki2"
+    path.write_bytes(b"12345")
+    archive = Archive()
+    atlas._retain_anki_copy(archive, "private", path, start, "c" * 64, start, 15)
+    atlas._retain_anki_copy(archive, "private", path, start, "c" * 64, start, 15)
+    assert set(archive.items) == {
+        "anki-raw/" + "b" * 64 + ".anki2", "anki-raw/" + "c" * 64 + ".anki2", "anki-raw/unmanaged.txt",
+    }
+    with pytest.raises(atlas.SourceError, match="storage budget"):
+        atlas._retain_anki_copy(archive, "private", path, start, "d" * 64, start, 15)

@@ -113,7 +113,6 @@ def test_every_silver_table_is_either_kept_or_built(database):
     assert tables == set(silver.KEPT) | {f"dim_{name}" for name in silver.VERSIONED} | set(silver.BUILT)
 
 
-@pytest.mark.parametrize("atlas_job", ["postgres"], indirect=True)
 def test_the_rebuild_command(atlas_job, caplog):  # noqa: F811
     assert atlas_job("sync") == 0
     caplog.set_level("INFO")

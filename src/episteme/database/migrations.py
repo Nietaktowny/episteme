@@ -1,6 +1,6 @@
 """Versioned schema migrations, applied by a small runner.
 
-Migration scripts are ``.sql`` files in ``sql/<engine>/migrations/`` named
+Migration scripts are ``.sql`` files in ``sql/postgres/migrations/`` named
 ``V<version>__<description>.sql`` (the Flyway convention). The runner records
 every applied script in the ``schema_history`` table, refuses to run when the
 history and the scripts disagree, and applies each pending script in its own
@@ -15,9 +15,9 @@ Not supported (yet): repeatable (``R__``) and undo (``U__``) scripts.
 
 import time
 
-from episteme.database.engine import DatabaseEngine
+from episteme.database._postgres import PostgresEngine
+from episteme.database.models import AppliedMigration, Migration
 from episteme.database.queries import QueryStore
-from episteme.models.database import AppliedMigration, Migration
 
 
 class MigrationError(RuntimeError):
@@ -25,37 +25,20 @@ class MigrationError(RuntimeError):
 
 
 class Migrations:
-    """Applies the migrations of an engine to its database.
+    """Applies the migrations to a database.
 
     Args:
-        engine: Engine of the database to migrate; its ``sql/<name>/migrations/``
-            folder holds the scripts.
-        queries: Queries of the engine; the runner uses ``history_create``,
-            ``history_list`` and ``history_insert``.
+        engine: Connection to the database to migrate.
         require_flyway: Never apply migrations; the database must have Flyway's history.
-
-    Examples:
-        >>> from episteme.settings import DataSettings
-        >>> from episteme.database.engine import create_engine
-        >>> engine = create_engine(DataSettings(url=":memory:"))
-        >>> migrations = Migrations(engine, QueryStore(engine.sql_dir / "queries"))
-        >>> pending = [m.version for m in migrations.pending()]
-        >>> pending[:2]
-        ['1', '2']
-        >>> [m.version for m in migrations.migrate()] == pending
-        True
-        >>> migrations.pending(), migrations.current_version() == pending[-1]
-        ([], True)
-        >>> engine.close()
     """
 
-    def __init__(self, engine: DatabaseEngine, queries: QueryStore, require_flyway: bool = False):
+    def __init__(self, engine: PostgresEngine, require_flyway: bool = False):
         self.engine = engine
-        self.queries = queries
+        self.queries = QueryStore(engine.sql_dir / "queries")
         self.require_flyway = require_flyway
 
     def available(self) -> list[Migration]:
-        """The migration scripts found for the engine, ordered by version.
+        """The migration scripts, ordered by version.
 
         Raises:
             MigrationError: If a script has an invalid name, two scripts share
@@ -185,7 +168,7 @@ class Migrations:
             rank += 1
             started = time.perf_counter()
             with self.engine.transaction():
-                self.engine.execute_script(self.engine.render(migration.sql))  # the checksum is of the script as it is in the file
+                self.engine.execute_script(migration.sql)
                 self.engine.execute(
                     self.queries["history_insert"],
                     {

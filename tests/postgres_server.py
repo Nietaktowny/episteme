@@ -17,6 +17,8 @@ import subprocess
 import time
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
+from types import SimpleNamespace
 from urllib.parse import urlsplit, urlunsplit
 
 import pytest
@@ -109,3 +111,16 @@ def postgres_url(postgres_server: str) -> Iterator[str]:
 def postgres_shared_url(postgres_server: str) -> Iterator[str]:
     """Like :func:`postgres_url`, but one database for all the tests of a module."""
     yield from _database(postgres_server)
+
+
+@contextmanager
+def opened(url: str, **settings) -> Iterator[SimpleNamespace]:
+    """A migrated database, as the jobs open it; ``.engine`` is the connection."""
+    from episteme.database import open_database
+    from episteme.settings import DataSettings
+
+    engine = open_database(DataSettings(url=url, **settings))
+    try:
+        yield SimpleNamespace(engine=engine)
+    finally:
+        engine.close()

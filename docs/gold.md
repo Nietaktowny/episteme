@@ -219,22 +219,17 @@ Rows run from the day of the earliest review ever seen to the day of the latest 
 days are `partial`; the others are `covered` and may be zero. A day without a row is unknown, not zero. Coverage
 describes the log as it was seen, not every review ever made.
 
-**Against version 1** ([daily Anki answers](anki-daily-answers.md)):
+**Against version 1,** the daily answers of the older tool, removed with its recorded runs by migration V35:
 
-- An answer keeps the Anki day it had when Episteme took it in. After a change of Anki's rollover hour, version 1
-  moves past answers to other days and version 2 does not. This is why it is a new version.
-- Version 2 has no values "as of" an earlier run. Version 1's `anki_answers_daily_at_v1` keeps that.
+- An answer keeps the Anki day it had when Episteme took it in. Version 1 moved past answers to other days after a
+  change of Anki's rollover hour. This is why version 2 is a new version.
+- Version 2 has no values "as of" an earlier run.
 - Version 2 follows silver, which the Atlas job fills for Anki only with `ATLAS_SILVER_ANKI=on`.
 
 Compared on 2026-12-04 on a copy of a local Anki collection, loaded both ways into a PostgreSQL limited to 512 MiB:
 all 1,978 days, 224,445 answers, had the same count and coverage. Reading the whole gold view took about 0.1 s, so it
-stays a plain view. The tests compare both versions after corrections, moved and new reviews, a deleted card and a
-rebuild of silver.
-
-Version 1, its command `episteme anki daily-answers` and its tables stay.
-
-On Atlas, with 0.10.0 on 2026-12-04, versions 1 and 2 agreed on all 1,977 days, 224,609 answers, in count and
-coverage, before and after a rebuild of silver (see [Atlas](atlas.md)).
+stays a plain view. On Atlas, with 0.10.0 the same day, both versions agreed on all 1,977 days, 224,609 answers, in
+count and coverage, before and after a rebuild of silver (see [Atlas](atlas.md)).
 
 ## Access
 
@@ -248,7 +243,7 @@ memberships:
 
 `gold.grant_readers()` gives each of them that exists `USAGE` on `gold` and `SELECT` on its relations, also those added
 later. V27 and V30 call the function, and so does every Atlas `sync`, which covers a user created after the migration.
-The readers have no grant on bronze, silver or the older tables; gold views run with their owner's rights. Another
+The readers have no grant on bronze or silver; gold views run with their owner's rights. Another
 reader needs its name in the function, in a new migration: a restricted user otherwise connects and sees nothing.
 
 Measured on 2026-12-04, with V28, on a copy of a local Anki collection and vault in a PostgreSQL limited to 512 MiB:

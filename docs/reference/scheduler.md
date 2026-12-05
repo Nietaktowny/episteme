@@ -1,3 +1,0 @@
-# episteme.scheduler
-
-::: episteme.scheduler

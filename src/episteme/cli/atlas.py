@@ -1,18 +1,18 @@
-"""Run Episteme as scheduled jobs on Atlas: ``python -m episteme.cli.atlas sync|snapshot|health|rebuild-silver``.
+"""Run Episteme as scheduled jobs on Atlas: ``python -m episteme.cli.atlas sync|rebuild-silver|ingestions|release``.
 
 On Atlas the vault and the Anki collection are not folders on this machine. Other apps publish read-only
 copies of them to S3 buckets: ObsidianVault the notes, AnkiCollection a snapshot of ``collection.anki2``.
 A job downloads what it needs into a temporary folder, checks every file against the publisher's
-checksums, and runs Episteme on it. **Nothing is ever written back to the vault or to Anki.**
+checksums, takes it into bronze and builds silver; gold is views over silver. **Nothing is ever written back to the vault or to Anki.**
 
 The environment Atlas provides is turned into Episteme's settings:
 
 * ``DATABASE_URL`` is the PostgreSQL database (unless ``DATA__URL`` is set).
 * ``OBSIDIAN_VAULT_S3_BUCKET_VAULT`` and ``ANKI_COLLECTION_S3_BUCKET_COLLECTION`` are the source buckets.
-* ``S3_BUCKET_SNAPSHOTS`` is this app's own bucket, where snapshots go.
 * ``HEARTBEAT_URL``, if set, gets a check-in after a successful sync, and a failure report otherwise.
 
-It needs the ``atlas`` extra (``uv sync --extra atlas``).
+``ingestions`` lists the latest inputs; ``release <id>`` accepts a quarantined one, whose deletions were real.
+Both need only the database. It needs the ``atlas`` extra (``uv sync --extra atlas``).
 """
 
 import hashlib
@@ -161,25 +161,17 @@ def fetch_collection(s3: Any, bucket: str, destination: Path, attempts: int = 3,
     raise SourceError("The Anki copy does not match its checksum or size.")
 
 
-def configure(environment: MutableMapping[str, str], work: Path) -> None:
+def configure(environment: MutableMapping[str, str]) -> None:
     """Turn the environment Atlas provides into Episteme's settings, for this run.
 
     Examples:
-        >>> env = {"DATABASE_URL": "postgresql://u:p@db/main", "ANKI_COLLECTION_S3_BUCKET_COLLECTION": "b"}
-        >>> configure(env, Path("/tmp/work"))
-        >>> env["DATA__ENGINE"], env["DATA__URL"], env["OBSIDIAN__FILE_CREATED_FROM"]
-        ('postgres', 'postgresql://u:p@db/main', 'mtime')
-        >>> env["ANKI__COLLECTION_PATH"]
-        '/tmp/work/anki/collection.anki2'
+        >>> env = {"DATABASE_URL": "postgresql://u:p@db/main"}
+        >>> configure(env)
+        >>> env["DATA__URL"]
+        'postgresql://u:p@db/main'
     """
     if environment.get("DATABASE_URL"):
-        environment.setdefault("DATA__ENGINE", "postgres")
         environment.setdefault("DATA__URL", environment["DATABASE_URL"])
-    environment["OBSIDIAN__VAULT_ROOT"] = str(work / "vault")
-    environment["OBSIDIAN__FILE_CREATED_FROM"] = "mtime"
-    environment.setdefault("SCHEDULER__ENABLED", "false")  # Atlas schedules the jobs
-    if environment.get("ANKI_COLLECTION_S3_BUCKET_COLLECTION"):
-        environment["ANKI__COLLECTION_PATH"] = str(work / "anki" / "collection.anki2")
 
 
 def s3_client(environment: MutableMapping[str, str]) -> Any:
@@ -205,31 +197,19 @@ def check_in(url: str, ok: bool, message: str) -> None:
         logger.warning("The Atlas check-in failed.")
 
 
-def run(command: str, environment: MutableMapping[str, str], work: Path, s3: Any) -> str:
-    """Run one job. Returns a one-line summary; raises if the job did not fully succeed."""
-    from episteme import Episteme
+def run(environment: MutableMapping[str, str], work: Path, s3: Any) -> str:
+    """Sync: take both copies into bronze and build silver. Returns a one-line summary; raises if anything failed."""
+    from episteme.database import open_database
+    from episteme.database._postgres import PostgresEngine
     from episteme.settings import EpistemeSettings
 
-    configure(environment, work)
-    settings = EpistemeSettings()
-    lock = None
-    if settings.data.engine == "postgres":
-        from episteme.database._postgres import PostgresEngine
-
-        lock = PostgresEngine.from_settings(settings.data)
-    try:
-        # Acquire before reading any publisher or opening the facade, which writes its catalogs.
-        if lock is not None:
-            _take_writer_lock(lock)
-        episteme = Episteme(settings, engine=lock)
-        lock = None  # The facade now owns this connection and its session lock.
-        try:
-            return _run_job(command, environment, work, s3, episteme)
-        finally:
-            episteme.data.close()
-    finally:
-        if lock is not None:
-            lock.close()
+    configure(environment)
+    settings = EpistemeSettings().data
+    # Acquire before migrating or reading any publisher.
+    with closing(PostgresEngine.from_settings(settings)) as lock:
+        _take_writer_lock(lock)
+        with closing(open_database(settings)) as engine:
+            return _sync(environment, work, s3, engine)
 
 
 def _take_writer_lock(engine) -> None:
@@ -240,16 +220,14 @@ def _take_writer_lock(engine) -> None:
         raise RuntimeError("Another Episteme Atlas job is writing. Retry after it completes.")
 
 
-def rebuild_silver(environment: MutableMapping[str, str], work: Path) -> str:
+def rebuild_silver(environment: MutableMapping[str, str]) -> str:
     """Build silver again from bronze. Downloads nothing."""
     from episteme import silver
     from episteme.database._postgres import PostgresEngine
     from episteme.settings import EpistemeSettings
 
-    configure(environment, work)
+    configure(environment)
     settings = EpistemeSettings()
-    if settings.data.engine != "postgres":
-        raise RuntimeError("Silver exists on PostgreSQL only.")
     started = time.perf_counter()
     with closing(PostgresEngine.from_settings(settings.data)) as engine:
         _take_writer_lock(engine)
@@ -258,66 +236,47 @@ def rebuild_silver(environment: MutableMapping[str, str], work: Path) -> str:
             f"{time.perf_counter() - started:.1f} s")
 
 
-def _run_job(command, environment, work, s3, episteme):
-    collection = environment.get("ANKI_COLLECTION_S3_BUCKET_COLLECTION") if command == "sync" else None
+def _sync(environment, work: Path, s3, engine) -> str:
+    """Bronze first, each source on its own: what one source or a later step refuses must not lose the other."""
+    started = time.perf_counter()
+    collection = environment.get("ANKI_COLLECTION_S3_BUCKET_COLLECTION")
     path = work / "anki" / "collection.anki2"
-    postgres = episteme.settings.data.engine == "postgres"
     failures: list[str] = []
+    changed = 0
     vault_error = None
-    fetched = None
-    if command == "sync" and postgres:
-        # Bronze first, each source on its own: what one source or a later step refuses must not lose the other.
-        manifest: dict[str, Any] = {}
-        try:
-            _download_vault(s3, environment, work, manifest)
-        except Exception as error:  # nothing later may run on a partly downloaded vault
-            vault_error = error
-            _record_bronze_failure(episteme.data.engine, "obsidian", datetime.now(UTC), error, None)
-        else:
-            if not _bronze_vault(episteme.data.engine, work / "vault", manifest):
-                failures.append("obsidian")
-        if collection:
-            try:
-                fetched = _bronze_anki(s3, episteme.data.engine, collection, path)
-            except Exception:
-                logger.exception("The Anki copy was not taken into bronze.")
-                failures.append("anki")
-        if not _silver(episteme.data.engine, anki=environment.get("ATLAS_SILVER_ANKI") == "on"):
-            failures.append("silver")
-        if vault_error is not None:
-            raise vault_error
-    elif command in ("sync", "snapshot"):
-        _download_vault(s3, environment, work)
-    publication = None
+    anki = None
+    manifest: dict[str, Any] = {}
+    try:
+        _download_vault(s3, environment, work, manifest)
+    except Exception as error:  # nothing may read a partly downloaded vault
+        vault_error = error
+        _record_bronze_failure(engine, "obsidian", datetime.now(UTC), error, None)
+    else:
+        vault = _bronze_vault(engine, work / "vault", manifest)
+        if vault is None:
+            failures.append("obsidian")
+        changed += vault or 0
     if collection:
-        if postgres:
-            publication = _publish_anki(s3, episteme.data.engine, collection, path, fetched)
+        try:
+            anki = _bronze_anki(s3, engine, collection, path)
+        except Exception:
+            logger.exception("The Anki copy was not taken into bronze.")
+            failures.append("anki")
         else:
-            published, _ = fetch_collection(s3, collection, path)
-            logger.info("Downloaded the Anki collection published %s.", published)
-    if command == "sync":
-        result = episteme.sync()
-        if not result.ok:
-            raise RuntimeError(f"Sync failed: {', '.join(result.failed)}")
-        archive = environment.get("ATLAS_ANKI_RAW_BUCKET")
-        if publication is not None and archive:
-            if archive in {collection, environment.get("OBSIDIAN_VAULT_S3_BUCKET_VAULT"),
-                           environment.get("S3_BUCKET_SNAPSHOTS")}:
-                raise SourceError("Anki raw retention needs a dedicated private bucket.")
-            _retain_anki_copy(s3, archive, path, publication, datetime.now(UTC),
-                              int(environment["ATLAS_ANKI_RAW_MAX_BYTES"]))
-        if failures:
-            raise RuntimeError(f"Synced, but these layer loads failed: {', '.join(failures)}")
-        return f"sync: {result.changed} change(s) in {result.duration_seconds:.1f} s"
-    if command == "snapshot":
-        snapshot = episteme.snapshot(overwrite=True)
-        key = f"snapshots/{snapshot.path.name}"
-        s3.upload_file(str(snapshot.path), environment["S3_BUCKET_SNAPSHOTS"], key)
-        return f"snapshot: {snapshot.notes} note(s) stored as {key}"
-    health = episteme.check_health()
-    if health.delivery_failed:
-        raise RuntimeError(f"{health.delivery_failed} alert(s) could not be delivered")
-    return f"health: {health.findings} found, {health.opened} opened, {health.resolved} resolved"
+            changed += anki[2]
+    if not _silver(engine, anki=environment.get("ATLAS_SILVER_ANKI") == "on"):
+        failures.append("silver")
+    if vault_error is not None:
+        raise vault_error
+    archive = environment.get("ATLAS_ANKI_RAW_BUCKET")
+    if anki is not None and archive:
+        if archive in {collection, environment.get("OBSIDIAN_VAULT_S3_BUCKET_VAULT")}:
+            raise SourceError("Anki raw retention needs a dedicated private bucket.")
+        _retain_anki_copy(s3, archive, path, anki[0], anki[1], datetime.now(UTC),
+                          int(environment["ATLAS_ANKI_RAW_MAX_BYTES"]))
+    if failures:
+        raise RuntimeError(f"These layer loads failed: {', '.join(failures)}")
+    return f"sync: {changed} record(s) changed in {time.perf_counter() - started:.1f} s"
 
 
 def _download_vault(s3, environment, work: Path, received: dict[str, Any] | None = None) -> None:
@@ -344,8 +303,8 @@ def _silver(engine, anki: bool) -> bool:
     return True
 
 
-def _bronze_vault(engine, root: Path, manifest: dict[str, Any]) -> bool:
-    """Take the downloaded vault into bronze. A failure is recorded and logged; returns whether it succeeded."""
+def _bronze_vault(engine, root: Path, manifest: dict[str, Any]) -> int | None:
+    """Take the downloaded vault into bronze. A failure is recorded and logged; returns how many records changed, or ``None`` if it failed."""
     from episteme import bronze
 
     observed = datetime.now(UTC)
@@ -354,16 +313,16 @@ def _bronze_vault(engine, root: Path, manifest: dict[str, Any]) -> bool:
         files = manifest["files"]
         source = bronze.Input("obsidian", bronze.vault_digest(files),
                               datetime.fromisoformat(manifest["updatedAt"].replace("Z", "+00:00")))
-        _log_loaded(source, bronze.load(engine, source, bronze.vault_records(root, files), observed))
+        _log_loaded(source, loaded := bronze.load(engine, source, bronze.vault_records(root, files), observed))
     except Exception as error:
         _record_bronze_failure(engine, "obsidian", observed, error, source)
         logger.exception("The vault was not taken into bronze.")
-        return False
-    return True
+        return None
+    return loaded.changed
 
 
-def _bronze_anki(s3, engine, collection: str, path: Path) -> tuple[str, str]:
-    """Download the Anki copy and take it into bronze. Returns what was downloaded, for the steps after."""
+def _bronze_anki(s3, engine, collection: str, path: Path) -> tuple[datetime, str, int]:
+    """Download the Anki copy and take it into bronze. Returns when it was published, its digest and what changed."""
     from episteme import bronze
     from episteme.anki import AnkiSnapshot
 
@@ -377,11 +336,11 @@ def _bronze_anki(s3, engine, collection: str, path: Path) -> tuple[str, str]:
             with AnkiSnapshot.open(path) as snapshot:
                 yield from bronze.anki_records(snapshot)
 
-        _log_loaded(source, bronze.load(engine, source, records(), observed))
+        _log_loaded(source, loaded := bronze.load(engine, source, records(), observed))
     except Exception as error:
         _record_bronze_failure(engine, "anki", observed, error, source)
         raise
-    return published, digest
+    return source.published_at, digest, loaded.changed
 
 
 def _log_loaded(source, loaded) -> None:
@@ -399,27 +358,9 @@ def _record_bronze_failure(engine, source: str, observed: datetime, error: Excep
         logger.warning("Could not record the failed %s input in bronze.", source)
 
 
-def _publish_anki(s3, engine, collection: str, path: Path, fetched: tuple[str, str] | None = None):
-    from episteme.anki_answers import Publication, publish_copy, record_failure
-
-    started = datetime.now(UTC)
-    publication = None
-    try:
-        published, digest = fetched or fetch_collection(s3, collection, path)
-        publication = Publication(collection, digest, datetime.fromisoformat(published))
-        run_id = publish_copy(engine, path, publication, started)
-    except Exception as error:
-        try:
-            record_failure(engine, collection, started, error, publication)
-        except Exception:  # noqa: BLE001 - preserve the original failure if recording also fails
-            logger.warning("Could not record the failed Anki publication in PostgreSQL.")
-        raise
-    logger.info("Validated daily Anki answers in run %d.", run_id)
-    return publication
-
-
-def _retain_anki_copy(s3, bucket: str, path: Path, publication, now: datetime, max_bytes: int) -> None:
-    """Keep distinct validated inputs for 30 days within the dedicated bucket budget."""
+def _retain_anki_copy(s3, bucket: str, path: Path, published: datetime, digest: str, now: datetime,
+                      max_bytes: int) -> None:
+    """Keep distinct inputs that bronze accepted for 30 days within the dedicated bucket budget."""
     prefix = "anki-raw/"
     retained = {}
     cutoff = now - timedelta(days=30)
@@ -432,30 +373,57 @@ def _retain_anki_copy(s3, bucket: str, path: Path, publication, now: datetime, m
                 s3.delete_object(Bucket=bucket, Key=key)
             else:
                 retained[key] = item["Size"]
-    key = f"{prefix}{publication.digest}.anki2"
-    if key in retained or publication.published_at <= cutoff:
+    key = f"{prefix}{digest}.anki2"
+    if key in retained or published <= cutoff:
         return
     if sum(retained.values()) + path.stat().st_size > max_bytes:
         raise SourceError("Anki raw retention reached its storage budget.")
     s3.upload_file(str(path), bucket, key)
 
 
+def inspect(command: str, environment: MutableMapping[str, str], arguments: list[str]) -> str:
+    """``ingestions [limit]`` lists the latest inputs; ``release <id>`` accepts a quarantined one."""
+    from episteme import bronze
+    from episteme.database._postgres import PostgresEngine
+    from episteme.settings import EpistemeSettings
+
+    configure(environment)
+    with closing(PostgresEngine.from_settings(EpistemeSettings().data)) as engine:
+        if command == "release":
+            ingestion = int(arguments[0])
+            return f"Released ingestion {ingestion} of {bronze.release(engine, ingestion)}."
+        rows = bronze.ingestions(engine, int(arguments[0]) if arguments else 20)
+    return "\n".join(
+        f"{row['ingestion_id']}\t{row['source_system']}\t{row['status']}\t{row['observed_at']}\t"
+        f"{sum(c['added'] + c['changed'] + c['deleted'] for c in row['entity_counts'].values())}\t{row['status_reason'] or ''}"
+        for row in rows
+    )
+
+
+USAGE = "usage: python -m episteme.cli.atlas sync | rebuild-silver | ingestions [limit] | release <id>"
+
+
 def main(argv: list[str] | None = None, environment: MutableMapping[str, str] | None = None, s3: Any = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     environment = os.environ if environment is None else environment
-    if len(arguments) != 1 or arguments[0] not in ("sync", "snapshot", "health", "rebuild-silver"):
-        print("usage: python -m episteme.cli.atlas sync|snapshot|health|rebuild-silver", file=sys.stderr)
+    command, rest = (arguments[0], arguments[1:]) if arguments else ("", [])
+    numbers = all(item.isdecimal() for item in rest)
+    allowed = {"sync": (0, 0), "rebuild-silver": (0, 0), "ingestions": (0, 1), "release": (1, 1)}
+    if command not in allowed or not allowed[command][0] <= len(rest) <= allowed[command][1] or not numbers:
+        print(USAGE, file=sys.stderr)
         return 2
-    command = arguments[0]
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     # Only a sync reports to the check-in: it is what has to happen regularly.
     heartbeat = environment.get("HEARTBEAT_URL", "") if command == "sync" else ""
     try:
-        with tempfile.TemporaryDirectory(prefix="episteme-") as folder:
-            if command == "rebuild-silver":  # reads and writes the database only
-                summary = rebuild_silver(environment, Path(folder))
-            else:
-                summary = run(command, environment, Path(folder), s3 or s3_client(environment))
+        if command == "sync":
+            with tempfile.TemporaryDirectory(prefix="episteme-") as folder:
+                summary = run(environment, Path(folder), s3 or s3_client(environment))
+        elif command == "rebuild-silver":  # reads and writes the database only
+            summary = rebuild_silver(environment)
+        else:
+            print(inspect(command, environment, rest))
+            return 0
     except Exception as error:
         logger.error("%s failed: %s: %s", command, type(error).__name__, error)
         check_in(heartbeat, False, f"{command} failed: {type(error).__name__}")

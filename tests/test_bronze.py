@@ -7,24 +7,21 @@ from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
+from postgres_server import opened
 from anki_collection import SECRET, sample_collection, text, uint
 from test_atlas import NOW
 from test_atlas import job as atlas_job  # noqa: F401
 from test_atlas import restored_environment, vault  # noqa: F401
-from typer.testing import CliRunner
 
 from episteme import bronze
 from episteme.anki import AnkiSnapshot
-from episteme.cli import build_app
-from episteme.database import Database
-from episteme.settings import DataSettings
 
 START = datetime(2026, 2, 1, tzinfo=UTC)
 
 
 @pytest.fixture
 def database(postgres_url):
-    with Database(DataSettings(engine="postgres", url=postgres_url)) as database:
+    with opened(postgres_url) as database:
         yield database
 
 
@@ -185,18 +182,6 @@ def test_anki_is_kept_with_its_card_text_apart_from_the_records(database, tmp_pa
         assert bronze.load(database.engine, source, bronze.anki_records(snapshot), START).changed == 1
 
 
-def test_the_command_line_lists_ingestions(database, tmp_path, monkeypatch):
-    take(database, ORIGINAL, 0, tmp_path)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("DATA__ENGINE", "postgres")
-    monkeypatch.setenv("DATA__URL", database.settings.url)
-    result = CliRunner().invoke(build_app(), ["--json", "bronze", "ingestions"])
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.output)[0]["status"] == "accepted"
-    assert CliRunner().invoke(build_app(), ["bronze", "release", "1"]).exit_code != 0
-
-
-@pytest.mark.parametrize("atlas_job", ["postgres"], indirect=True)
 def test_the_sync_job_loads_bronze_and_a_broken_collection_does_not_stop_the_vault(atlas_job):  # noqa: F811
     assert atlas_job("sync") == 0 and atlas_job("sync") == 0
     with atlas_job.database() as database:

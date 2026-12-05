@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# The image of the Atlas jobs: `python -m episteme.cli.atlas sync|snapshot|health`.
+# The image of the Atlas jobs: `python -m episteme.cli.atlas sync|rebuild-silver|ingestions|release`.
 FROM docker.io/library/python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS requirements
 WORKDIR /build
 RUN pip install --no-cache-dir uv==0.13.4

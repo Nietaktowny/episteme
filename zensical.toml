@@ -1,6 +1,6 @@
 [project]
 site_name = "Episteme"
-site_description = "Mapper and toolkit for Obsidian vaults"
+site_description = "The historical view of an Obsidian vault and an Anki collection"
 docs_dir = "docs"
 site_dir = "site"
 
@@ -14,32 +14,17 @@ nav = [
   { "Learning and productivity metrics" = "metrics.md" },
   { "EpistemeMCP" = "mcp.md" },
   { "Architecture evolution" = "architecture-evolution.md" },
-  { "Command line" = "cli.md" },
-  { "Database views" = "views.md" },
-  { "Event log" = "events.md" },
-  { "Azure SQL" = "azure-sql.md" },
   { "PostgreSQL" = "postgres.md" },
   { "Atlas" = "atlas.md" },
-  { "Anki" = "anki.md" },
-  { "Daily Anki answers" = "anki-daily-answers.md" },
-  { "Anki production readiness" = "anki-production-readiness.md" },
-  { "Anki Atlas staging" = "anki-atlas-staging.md" },
-  { "Snapshots" = "snapshots.md" },
-  { "Tasks" = "tasks.md" },
-  { "Templates" = "templates.md" },
   { "API reference" = [
     { "episteme" = "reference/episteme.md" },
+    { "episteme.cli.atlas" = "reference/jobs.md" },
     { "episteme.obsidian" = "reference/obsidian.md" },
     { "episteme.obsidian.tasks" = "reference/obsidian_tasks.md" },
     { "episteme.anki" = "reference/anki.md" },
     { "episteme.anki.protobuf" = "reference/anki_protobuf.md" },
     { "episteme.settings" = "reference/settings.md" },
-    { "episteme.scheduler" = "reference/scheduler.md" },
     { "episteme.database" = "reference/database.md" },
-    { "episteme.models.obsidian" = "reference/models_obsidian.md" },
-    { "episteme.models.anki" = "reference/models_anki.md" },
-    { "episteme.models.database" = "reference/models_database.md" },
-    { "episteme.models.events" = "reference/models_events.md" },
   ] },
 ]
 

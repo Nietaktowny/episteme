@@ -1,106 +1,70 @@
-import shutil
+"""The migration runner, and a database Flyway migrates, on PostgreSQL."""
+
 from pathlib import Path
 
 import pytest
 
+from episteme.database import MigrationError, Migrations, PostgresEngine, open_database
+from episteme.database.models import AppliedMigration
 from episteme.settings import DataSettings
-from episteme.database import Database, MigrationError, Migrations, QueryStore
-from episteme.database._duckdb import DuckDBEngine
-from episteme.database.engine import _ENGINES, create_engine
-from episteme.models.database import AppliedMigration
 
-REAL_SQL_DIR = Path(str(DuckDBEngine(":memory:").sql_dir))
+REAL_SQL_DIR = Path(__file__).parents[1] / "src/episteme/database/sql/postgres"
+LATEST_SCHEMA = "35"
 
 
-class SandboxEngine(DuckDBEngine):
-    """A DuckDB engine whose migrations come from a temporary folder."""
+class SandboxEngine(PostgresEngine):
+    """An engine whose migrations come from a temporary folder."""
 
-    def __init__(self, sql_dir: Path, database: str = ":memory:"):
-        super().__init__(database)
-        self._sql_dir = sql_dir
+    migrations_from: Path
 
     @property
     def sql_dir(self) -> Path:
-        return self._sql_dir
+        return self.migrations_from
 
 
 class Sandbox:
-    """A temporary ``sql/<engine>/`` folder (real queries, custom migrations) and a database file."""
+    """A temporary ``sql/postgres/`` folder (the real queries, custom migrations) and an empty database."""
 
-    def __init__(self, tmp_path: Path):
+    def __init__(self, tmp_path: Path, url: str):
         self.sql_dir = tmp_path / "sql"
         self.migrations_dir = self.sql_dir / "migrations"
         self.migrations_dir.mkdir(parents=True)
-        shutil.copytree(REAL_SQL_DIR / "queries", self.sql_dir / "queries")
-        self.database = str(tmp_path / "sandbox.duckdb")
+        for folder in ("queries", "admin"):
+            (self.sql_dir / folder).mkdir()
+            for script in (REAL_SQL_DIR / folder).iterdir():
+                (self.sql_dir / folder / script.name).write_bytes(script.read_bytes())
+        self.url = url
         self.engines: list[SandboxEngine] = []
 
     def script(self, name: str, sql: str) -> None:
         (self.migrations_dir / name).write_text(sql, encoding="utf-8")
 
     def migrations(self) -> Migrations:
-        """Open the database (a new connection) and return its migration runner."""
-        engine = SandboxEngine(self.sql_dir, self.database)
+        """Open a new connection and return its migration runner."""
+        engine_class = type("Engine", (SandboxEngine,), {"migrations_from": self.sql_dir})
+        engine = engine_class(self.url)
         self.engines.append(engine)
-        return Migrations(engine, QueryStore(engine.sql_dir / "queries"))
+        return Migrations(engine)
 
     def close(self) -> None:
         for engine in self.engines:
-            try:
-                engine.close()
-            except Exception:
-                pass
+            engine.close()
 
 
 @pytest.fixture
-def sandbox(tmp_path: Path):
-    sandbox = Sandbox(tmp_path)
+def sandbox(tmp_path: Path, postgres_url: str):
+    sandbox = Sandbox(tmp_path, postgres_url)
     yield sandbox
     sandbox.close()
 
 
 def tables(migrations: Migrations) -> set[str]:
-    return {row["name"] for row in migrations.engine.fetch_all(migrations.queries["tables"])}
+    return relations(migrations.engine, migrations.engine.schema)
 
 
-class TestAvailable:
-    def test_ordered_numerically(self, sandbox: Sandbox):
-        for name in ("V10__j.sql", "V2__b.sql", "V1__a.sql", "V2_1__c.sql"):
-            sandbox.script(name, "SELECT 1")
-        assert [m.version for m in sandbox.migrations().available()] == ["1", "2", "2.1", "10"]
-
-    def test_empty_folder(self, sandbox: Sandbox):
-        assert sandbox.migrations().available() == []
-
-    def test_ignores_files_that_are_not_sql(self, sandbox: Sandbox):
-        sandbox.script("V1__a.sql", "SELECT 1")
-        (sandbox.migrations_dir / "notes.txt").write_text("hi")
-        (sandbox.migrations_dir / "V2__b.sql.bak").write_text("hi")
-        assert [m.version for m in sandbox.migrations().available()] == ["1"]
-
-    def test_invalid_name_raises(self, sandbox: Sandbox):
-        sandbox.script("create_notes.sql", "SELECT 1")
-        with pytest.raises(MigrationError, match="not a valid migration file name"):
-            sandbox.migrations().available()
-
-    def test_duplicate_version_raises(self, sandbox: Sandbox):
-        sandbox.script("V1__a.sql", "SELECT 1")
-        sandbox.script("V1_0__b.sql", "SELECT 1")  # version "1.0" is not "1": allowed
-        sandbox.script("V1__c.sql", "SELECT 1")
-        with pytest.raises(MigrationError, match="Version 1 is used by both"):
-            sandbox.migrations().available()
-
-    @pytest.mark.parametrize("name", ["R__views.sql", "U__undo.sql"])
-    def test_repeatable_and_undo_scripts_are_rejected(self, sandbox: Sandbox, name: str):
-        sandbox.script(name, "SELECT 1")
-        with pytest.raises(MigrationError, match="not supported"):
-            sandbox.migrations().available()
-
-    def test_reports_checksums(self, sandbox: Sandbox):
-        sandbox.script("V1__a.sql", "SELECT 1")
-        sandbox.script("V2__b.sql", "SELECT 2")
-        first, second = sandbox.migrations().available()
-        assert first.checksum != second.checksum
+def relations(engine: PostgresEngine, schema: str) -> set[str]:
+    return {row["name"] for row in engine.fetch_all(
+        "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = $schema", {"schema": schema})}
 
 
 class TestMigrate:
@@ -252,77 +216,132 @@ class TestFailures:
         assert issubclass(MigrationError, RuntimeError)
 
 
-@pytest.fixture
-def bundled(tmp_path: Path):
-    engine = create_engine(DataSettings(url=str(tmp_path / "bundled.duckdb")))
-    yield Migrations(engine, QueryStore(engine.sql_dir / "queries"))
-    engine.close()
+class TestAvailable:
+    def test_ordered_numerically(self, sandbox: Sandbox):
+        for name in ("V10__j.sql", "V2__b.sql", "V1__a.sql", "V2_1__c.sql"):
+            sandbox.script(name, "SELECT 1")
+        assert [m.version for m in sandbox.migrations().available()] == ["1", "2", "2.1", "10"]
+
+    def test_empty_folder(self, sandbox: Sandbox):
+        assert sandbox.migrations().available() == []
+
+    def test_ignores_files_that_are_not_sql(self, sandbox: Sandbox):
+        sandbox.script("V1__a.sql", "SELECT 1")
+        (sandbox.migrations_dir / "notes.txt").write_text("hi")
+        (sandbox.migrations_dir / "V2__b.sql.bak").write_text("hi")
+        assert [m.version for m in sandbox.migrations().available()] == ["1"]
+
+    def test_invalid_name_raises(self, sandbox: Sandbox):
+        sandbox.script("create_notes.sql", "SELECT 1")
+        with pytest.raises(MigrationError, match="not a valid migration file name"):
+            sandbox.migrations().available()
+
+    def test_duplicate_version_raises(self, sandbox: Sandbox):
+        sandbox.script("V1__a.sql", "SELECT 1")
+        sandbox.script("V1_0__b.sql", "SELECT 1")  # version "1.0" is not "1": allowed
+        sandbox.script("V1__c.sql", "SELECT 1")
+        with pytest.raises(MigrationError, match="Version 1 is used by both"):
+            sandbox.migrations().available()
+
+    @pytest.mark.parametrize("name", ["R__views.sql", "U__undo.sql"])
+    def test_repeatable_and_undo_scripts_are_rejected(self, sandbox: Sandbox, name: str):
+        sandbox.script(name, "SELECT 1")
+        with pytest.raises(MigrationError, match="not supported"):
+            sandbox.migrations().available()
+
+    def test_reports_checksums(self, sandbox: Sandbox):
+        sandbox.script("V1__a.sql", "SELECT 1")
+        sandbox.script("V2__b.sql", "SELECT 2")
+        first, second = sandbox.migrations().available()
+        assert first.checksum != second.checksum
 
 
 class TestBundledMigrations:
-    def test_scripts_are_valid_unique_and_ordered(self, bundled: Migrations):
-        available = bundled.available()
-        assert available
-        versions = [m.version_key for m in available]
-        assert versions == sorted(set(versions))
+    def test_all_apply_to_an_empty_database_and_a_second_open_changes_nothing(self, postgres_url: str):
+        with open_database(DataSettings(url=postgres_url)) as engine:
+            migrations = Migrations(engine)
+            versions = [m.version_key for m in migrations.available()]
+            assert versions == sorted(set(versions)) and migrations.current_version() == LATEST_SCHEMA
+            assert migrations.migrate() == []
 
-    def test_all_apply_to_an_empty_database(self, bundled: Migrations):
-        applied = bundled.migrate()
-        assert applied == bundled.available()
-        assert bundled.pending() == []
+    def test_the_old_schema_holds_only_the_history(self, postgres_url: str):
+        with open_database(DataSettings(url=postgres_url)) as engine:
+            assert relations(engine, "episteme") == {"schema_history"}
+            assert engine.fetch_all("SELECT proname FROM pg_proc WHERE pronamespace = 'episteme'::regnamespace") == []
+            assert all(relations(engine, layer) for layer in ("bronze", "silver", "gold"))
 
-    def test_create_the_notes_table_and_history(self, bundled: Migrations):
-        bundled.migrate()
-        assert {"notes", "schema_history"} <= tables(bundled)
-
-    def test_are_idempotent_on_a_second_database_open(self, bundled: Migrations):
-        bundled.migrate()
-        assert bundled.migrate() == []
-
-    @pytest.mark.parametrize("engine_name", sorted(_ENGINES))
-    def test_every_engine_migrates_cleanly(self, engine_name: str, tmp_path: Path, request: pytest.FixtureRequest):
-        url = str(tmp_path / "x.db") if engine_name == "duckdb" else request.getfixturevalue(f"{engine_name}_url")
-        engine = create_engine(DataSettings(engine=engine_name, url=url, create_database=True))
-        migrations = Migrations(engine, QueryStore(engine.sql_dir / "queries", engine.render))
-        assert migrations.migrate() == migrations.available()
-        engine.close()
+    def test_the_drop_takes_nothing_along(self):
+        script = (REAL_SQL_DIR / "migrations/V35__drop_old_layer.sql").read_text(encoding="utf-8")
+        assert "CASCADE;" not in script and "DROP SCHEMA" not in script
 
 
-class TestLegacyDatabase:
-    """Databases created before migrations existed hold data in notes and a meta table."""
+def hand_over_to_flyway(engine: PostgresEngine) -> None:
+    """Make a migrated database look as Flyway leaves one: its history table (with the row it adds for creating the
+    schema, and checksums of its own) instead of the runner's."""
+    engine.execute_script(
+        """
+        CREATE TABLE flyway_schema_history (
+            installed_rank INTEGER PRIMARY KEY, version VARCHAR(50), description VARCHAR(200) NOT NULL,
+            type VARCHAR(20) NOT NULL, script VARCHAR(1000) NOT NULL, checksum INTEGER, installed_by VARCHAR(100) NOT NULL,
+            installed_on TIMESTAMP NOT NULL DEFAULT now(), execution_time INTEGER NOT NULL, success BOOLEAN NOT NULL);
+        INSERT INTO flyway_schema_history
+            VALUES (0, NULL, '<< Flyway Schema Creation >>', 'SCHEMA', '"episteme"', NULL, 'owner', now(), 0, TRUE);
+        INSERT INTO flyway_schema_history
+            SELECT installed_rank, version, description, 'SQL', script, -installed_rank, 'owner', installed_on, execution_time_ms, TRUE
+            FROM schema_history;
+        DROP TABLE schema_history;
+        """
+    )
 
-    LEGACY_SCHEMA = """
-        CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-        INSERT INTO meta VALUES ('schema_version', '1');
-        CREATE TABLE notes (
-            path TEXT PRIMARY KEY, name TEXT NOT NULL, category_directory TEXT NOT NULL,
-            size BIGINT NOT NULL DEFAULT 0, created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL,
-            template TEXT, template_version DOUBLE, is_archived BOOLEAN NOT NULL DEFAULT FALSE,
-            archived_at TIMESTAMP, frontmatter JSON NOT NULL DEFAULT '{}'
-        );
-        INSERT INTO notes (path, name, category_directory, created_at, updated_at, frontmatter)
-        VALUES ('/vault/a.md', 'a', '00_Inbox', now(), now(), '{"status": "draft"}');
-    """
 
+class TestADatabaseFlywayMigrates:
     @pytest.fixture
-    def legacy_settings(self, tmp_path: Path) -> DataSettings:
-        settings = DataSettings(url=str(tmp_path / "legacy.duckdb"))
-        with DuckDBEngine.from_settings(settings) as engine:
-            engine.execute_script(self.LEGACY_SCHEMA)
-        return settings
+    def flyway_url(self, postgres_url: str) -> str:
+        with open_database(DataSettings(url=postgres_url)) as engine:
+            hand_over_to_flyway(engine)
+        return postgres_url
 
-    def test_data_is_kept(self, legacy_settings: DataSettings):
-        with Database(legacy_settings) as database:
-            assert database.count_notes() == 1
-            row = database.engine.fetch_one("SELECT path, frontmatter->>'status' AS status FROM notes")
-            assert row == {"path": "/vault/a.md", "status": "draft"}
+    def change(self, url: str, statement: str) -> None:
+        engine = PostgresEngine.from_settings(DataSettings(url=url))
+        try:
+            engine.execute(statement)
+        finally:
+            engine.close()
 
-    def test_is_brought_under_migration_control(self, legacy_settings: DataSettings):
-        with Database(legacy_settings) as database:
-            applied = [record.version for record in database.migrations.applied()]
-            assert applied == [migration.version for migration in database.migrations.available()]
-            assert applied[:2] == ["1", "2"]
+    @pytest.mark.parametrize("mode", ["auto", "flyway"])
+    def test_flyway_history_is_the_only_one(self, flyway_url: str, mode: str):
+        with open_database(DataSettings(url=flyway_url, migrations=mode)) as engine:
+            migrations = Migrations(engine)
+            assert migrations.current_version() == LATEST_SCHEMA
+            assert migrations.pending() == [] and migrations.migrate() == []
+            migrations.validate()  # Flyway's checksums are not ours and are left to Flyway
+            assert "schema_history" not in relations(engine, "episteme")
 
-    def test_old_meta_table_is_dropped(self, legacy_settings: DataSettings):
-        with Database(legacy_settings) as database:
-            assert "meta" not in database.tables()
+    @pytest.mark.parametrize("mode", ["auto", "flyway"])
+    def test_a_database_flyway_has_not_caught_up_is_refused_not_migrated(self, flyway_url: str, mode: str):
+        self.change(flyway_url, f"DELETE FROM flyway_schema_history WHERE version = '{LATEST_SCHEMA}'")
+        with pytest.raises(MigrationError, match=f"lacks migration\\(s\\) {LATEST_SCHEMA}"):
+            open_database(DataSettings(url=flyway_url, migrations=mode))
+
+    def test_a_newer_database_is_refused(self, flyway_url: str):
+        self.change(flyway_url, "INSERT INTO flyway_schema_history VALUES (99, '999', 'later', 'SQL', 'V999__later.sql', 1, 'owner', now(), 1, TRUE)")
+        with pytest.raises(MigrationError, match="the database is newer"):
+            open_database(DataSettings(url=flyway_url))
+
+    def test_another_schemas_flyway_history_does_not_count(self, flyway_url: str):
+        with open_database(DataSettings(url=flyway_url, schema="other")) as other:
+            assert "schema_history" in relations(other, "other")
+
+    def test_flyway_mode_never_migrates(self, postgres_url: str):
+        with pytest.raises(MigrationError, match="Flyway has not migrated this database"):
+            open_database(DataSettings(url=postgres_url, migrations="flyway"))
+        engine = PostgresEngine.from_settings(DataSettings(url=postgres_url))
+        try:
+            assert engine.fetch_one("SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = 'episteme'") == {"n": 0}
+        finally:
+            engine.close()
+
+    def test_no_script_holds_a_flyway_placeholder(self):
+        """Flyway would try to fill in ``${...}``; Episteme's own runner would not."""
+        scripts = PostgresEngine.sql_dir.fget(object.__new__(PostgresEngine)).joinpath("migrations")
+        assert [s.name for s in scripts.iterdir() if s.name.endswith(".sql") and "${" in s.read_text(encoding="utf-8")] == []
