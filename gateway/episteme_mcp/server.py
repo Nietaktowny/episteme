@@ -24,7 +24,7 @@ vault. Use it for how something changed over time. For the present state of card
 Anki and Obsidian tools instead.
 
 For where attention went, and how that shifted, start with focus. Otherwise start with list_metrics, then
-query_metric. When you report a value, say which metric and range it is, and mention what
+query_metric. For which notes or tasks are behind the finding and waiting metrics, use list_items. When you report a value, say which metric and range it is, and mention what
 limits it: a stale source, partial days, or items a metric leaves out. A day that is not covered is unknown, not zero.
 Do not add up or average ratios; query a longer period instead. A metric's stock_measures say how much there was at
 the end of a day: over a period they are those of its last day."""
@@ -110,6 +110,26 @@ def build(gold: Gold, hosts: list[str] | None = None, path: str = "/mcp") -> Fas
                                to_day: str | None = None) -> dict[str, Any]:
         """The values a dimension of a metric takes in a range of days, to filter query_metric by."""
         return await ask(gold.dimension_values, metric, dimension, from_day, to_day)
+
+    @server.tool(annotations=_READS)
+    async def list_items(name: str, filters: dict[str, list[str]] | None = None, include_closed: bool = False,
+                         count_by: list[str] | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        """The items behind the finding and waiting metrics, one by one, as of the last read of the source. Episteme
+        gives them no severity or limit.
+
+        Args:
+            name: vault_findings (what was found in notes and tasks), anki_findings (in Anki notes; item_label is the
+                note's first field) or vault_ages (what waits in the vault, and for how long).
+            filters: Column to the exact values to keep, such as {"finding_label": ["Closed project without closing
+                date"]} or {"archive_label": ["Not archived"]}. Columns: finding_code, finding_label, old_rule, field,
+                value, item_label, note_type_label, state_label; in the vault also folder_label and archive_label;
+                for vault_ages waiting_label, item_label, folder_label and archive_label.
+            include_closed: Also findings that are gone. Default: only open ones.
+            count_by: Count the items by these columns instead of listing them. Start here when there are many.
+            limit: Rows to return, at most 200; the longest open or waiting first.
+            offset: Rows to skip.
+        """
+        return await ask(gold.list_items, name, filters, include_closed, count_by, limit, offset)
 
     @server.custom_route("/health", methods=["GET"])
     async def health(request):

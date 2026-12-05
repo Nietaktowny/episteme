@@ -17,6 +17,19 @@ from psycopg.rows import dict_row
 PERIODS = {"day": ("day", "day_label"), "week": ("week_sort", "week_label"), "month": ("month_sort", "month_label"),
            "year": ("year_sort", "year_label"), "total": ()}
 ROW_LIMIT = 500
+ITEM_LIMIT = 200
+_FINDING = ("finding_code", "finding_label", "old_rule", "field", "value", "item_label", "note_type_label")
+#: The lists of gold beside the metrics: their source, the text columns to filter and count by, the dates and numbers
+#: shown with them, the order of the rows and, for findings, the condition that one is still open.
+LISTS = {"vault_findings": {"source": "obsidian", "text": _FINDING + ("folder_label", "archive_label", "state_label"),
+                            "more": ("since_day", "until_day", "days_open", "seen_at_first"), "open": "until_day IS NULL",
+                            "order": "days_open DESC, item_label, finding_code, field, value, since_day"},
+         "anki_findings": {"source": "anki", "text": _FINDING + ("state_label",),
+                           "more": ("since_day", "until_day", "days_open", "seen_at_first"), "open": "until_day IS NULL",
+                           "order": "days_open DESC, item_label, finding_code, field, value, since_day"},
+         "vault_ages": {"source": "obsidian", "text": ("waiting_label", "item_label", "folder_label", "archive_label"),
+                        "more": ("since_day", "waiting_days", "is_lower_bound"), "open": None,
+                        "order": "waiting_days DESC, waiting_label, item_label, since_day"}}
 #: The signals of gold.focus: their source, unit and the levels they exist at.
 SIGNALS = {"study_time": ("anki", "seconds", ("group", "subject", "topic")),
            "cards_started": ("anki", "cards", ("group", "subject", "topic")),
@@ -177,6 +190,62 @@ class Gold:
             found = [row["value"] for row in cursor.fetchall()]
         return {"metric": metric, "dimension": dimension, "from_day": first.isoformat(), "to_day": last.isoformat(),
                 "values": found[:ROW_LIMIT], "more": len(found) > ROW_LIMIT}
+
+    def list_items(self, name: str, filters: dict[str, list[str]] | None = None, include_closed: bool = False,
+                   count_by: list[str] | None = None, limit: int = 100, offset: int = 0) -> dict:
+        """The rows of one list of gold, or how many there are of each value of some of its columns."""
+        if name not in LISTS:
+            raise QuestionError(f"There is no list {name!r}. The lists are: {', '.join(LISTS)}.")
+        found = LISTS[name]
+        if not 1 <= limit <= ITEM_LIMIT:
+            raise QuestionError(f"limit must be between 1 and {ITEM_LIMIT}.")
+        if offset < 0:
+            raise QuestionError("offset must not be negative.")
+        if include_closed and found["open"] is None:
+            raise QuestionError(f"{name} holds only what waits now; it has no closed items.")
+        groups = list(dict.fromkeys(count_by or []))
+        for column in [*(filters or {}), *groups]:
+            if column not in found["text"]:
+                raise QuestionError(f"{name} cannot be filtered or counted by {column!r}; its columns for that: "
+                                    f"{', '.join(found['text'])}.")
+        values: dict = {"limit": limit, "offset": offset}
+        clauses = [sql.SQL(found["open"])] if found["open"] and not include_closed else [sql.SQL("true")]
+        for position, (column, wanted) in enumerate(sorted((filters or {}).items())):
+            if not wanted:
+                raise QuestionError(f"The filter on {column} names no value.")
+            values[f"filter{position}"] = list(wanted)
+            clauses.append(sql.SQL("{} = ANY({})").format(sql.Identifier(column), sql.Placeholder(f"filter{position}")))
+        relation, where = sql.SQL("gold.{}").format(sql.Identifier(name)), sql.SQL(" AND ").join(clauses)
+        comma = sql.SQL(", ").join
+        if groups:
+            keys = comma(sql.Identifier(column) for column in groups)
+            statement = sql.SQL("""SELECT {keys}, count(*) AS items, sum(count(*)) OVER () AS total,
+                    count(*) OVER () AS found FROM {relation} WHERE {where} GROUP BY {keys}
+                ORDER BY items DESC, {keys} LIMIT %(limit)s OFFSET %(offset)s""")
+        else:
+            keys = comma(sql.Identifier(column) for column in found["text"] + found["more"])
+            statement = sql.SQL("""SELECT {keys}, count(*) OVER () AS total, count(*) OVER () AS found
+                FROM {relation} WHERE {where} ORDER BY {order} LIMIT %(limit)s OFFSET %(offset)s""")
+        with self._cursor() as cursor:
+            cursor.execute(statement.format(keys=keys, relation=relation, where=where, order=sql.SQL(found["order"])),
+                           values)
+            rows = cursor.fetchall()
+            if rows:
+                total, matching = int(rows[0]["total"]), rows[0]["found"]
+            else:  # past the end, or nothing at all
+                cursor.execute(sql.SQL("SELECT count(*) AS total, count(DISTINCT ({keys})) AS found FROM {relation} "
+                                       "WHERE {where}").format(
+                    keys=comma(sql.Identifier(c) for c in groups or found["text"]), relation=relation, where=where),
+                    values)
+                counted = cursor.fetchone()
+                total, matching = counted["total"], counted["found"] if groups else counted["total"]
+            freshness = self._freshness(cursor, found["source"])
+        for row in rows:
+            del row["total"], row["found"]
+        return {"list": name, "open_only": bool(found["open"]) and not include_closed, "total_items": total,
+                "offset": offset, "has_more": offset + len(rows) < matching,
+                "source": freshness[0] if freshness else None,
+                "counts" if groups else "rows": [_row(row) for row in rows]}
 
     def focus(self, end_day: str | None = None, days: int = 90, level: str = "group", limit: int = 20) -> dict:
         """The shares of gold.focus, the largest of each signal first."""
