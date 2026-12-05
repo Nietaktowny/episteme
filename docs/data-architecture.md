@@ -251,7 +251,8 @@ The data was disposable until 2026-12-05. Since then it is [important](#the-data
   backup and the archiving of changes are succeeding.
 - A rebuild of silver stays an ordinary operation: bronze gives it again.
 
-Recovery is by Atlas's `scripts/restore-database.py episteme`, to the latest state or, with `--time`, to a chosen
-moment. The script restores into a temporary instance and leaves the live database as it is. Backups are kept for 30
-days, so that is how far back a restore can reach.
+Atlas's `scripts/restore-database.py episteme` restores the backup, to the latest state or, with `--time`, to a chosen
+moment, into a temporary instance, kept with `--keep`; the live database is left as it is. Putting restored data back
+into the live database is not scripted and has not been rehearsed. Backups are kept for 30 days, so that is how far back
+a restore can reach.
 
