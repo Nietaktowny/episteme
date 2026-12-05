@@ -94,7 +94,7 @@ fronts, repeatedly failed cards, and how long new and suspended cards have waite
 |---|---|---|
 | `vault.findings` | findings open on a day, the days they have been open, those that appeared and went | first load |
 | `vault.ages` | ankified Evergreens changed since, open placeholders, meetings in inbox, active projects untouched, paused projects, notes since their last review: how many and for how long | stated days, else first load |
-| `anki.findings` | Anki notes without a domain tag, with an empty field, with the same first field as another | first copy with text, 2026-12-03 |
+| `anki.findings` | Anki notes without a domain tag, with an empty field, with the same first field as another | domain tags from the first load, 2026-12-03; fields from the first copy with text, 2026-12-04 |
 | `anki.card_health` | new and suspended cards and how long they have waited, lapses | first load, 2026-12-03 |
 
 The findings and what waits are listed one by one in `gold.vault_findings`, `gold.anki_findings` and

@@ -25,6 +25,7 @@ Version 0.14.0, also that day, adds the knowledge held: young and mature cards, 
 Version 0.15.0, also that day, adds projects and tasks (see [Rollout of 0.15.0](#rollout-of-0150)).
 
 Version 0.16.0, on 2026-12-05, adds daily notes and weekly reviews (see [Rollout of 0.16.0](#rollout-of-0160)).
+Version 0.17.0, the same day, adds vault and Anki health (see [Rollout of 0.17.0](#rollout-of-0170)).
 
 ## What the jobs do
 
@@ -383,3 +384,25 @@ Checked read-only as `powerbi`:
 - 12 weekly reviews, 7 with a range, without gaps or overlaps between ranges; the 5 with "My review" have it filled
   in. The latest was 13 days before.
 - 347 log entries, 313 tasks created, 305 completed, 14 projects done and 8,916 mature cards, as before the rebuild.
+
+## Rollout of 0.17.0
+
+All times Warsaw, 2026-12-05. Built from commit `bfe7169` as `episteme` `sha256:b1d2e2ba...` and `episteme-mcp`
+`sha256:0165db74...`; promoted by atlas-apps commit `7a8133b`. Before the release, a rehearsal showed every vault finding of
+an ingestion with the subject groups note counted twice; fixed before the merge, after which the full suite had 2480
+passed and 1 skipped. The upgrade was rehearsed with the built images, and data loaded by 0.16.0 was upgraded and
+rebuilt on copies.
+
+At 07:42 the migration job applied V34. A one-off job, `episteme-rebuild-silver-0170`, applied 49 ingestions of the
+vault and 49 of Anki in 45.2 s. A sync started by hand at 07:44 succeeded with 189 changes. Both Argo CD applications
+were Synced and Healthy, an unsigned request to the MCP endpoint got 401, and PostgreSQL recorded no out-of-memory
+kill.
+
+Checked read-only as `powerbi`:
+
+- 34 metrics. 413 vault findings, none listed twice; 384 open, 28 of them closed projects without a closing date.
+- 7,423 open Anki findings: 4,342 notes without a domain tag, 3,017 with another empty field, 56 with the same first
+  field and 8 with an empty first field. The text findings begin on 4 December, the first copy that kept the text.
+  161 notes without a domain tag appeared on the 4th and were gone on the 5th.
+- 92 items waiting in the vault.
+- 18,687 cards, 412 suspended and 2,556 lapsed, as Anki MCP counts them; 9,463 new cards and 4,855 lapses.
