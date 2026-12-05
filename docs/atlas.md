@@ -27,6 +27,7 @@ Version 0.15.0, also that day, adds projects and tasks (see [Rollout of 0.15.0](
 Version 0.16.0, on 2026-12-05, adds daily notes and weekly reviews (see [Rollout of 0.16.0](#rollout-of-0160)).
 Version 0.17.0, the same day, adds vault and Anki health (see [Rollout of 0.17.0](#rollout-of-0170)).
 Version 0.18.0, the same day, lets the EpistemeMCP list findings and what waits (see [Rollout of 0.18.0](#rollout-of-0180)).
+Version 0.19.0, the same day, removes the older tool and its tables (see [Rollout of 0.19.0](#rollout-of-0190)).
 
 ## What the jobs do
 
@@ -95,12 +96,11 @@ The jobs are the **only** writers of this database. To read it from elsewhere, a
 and connect with `sslmode=verify-full&sslrootcert=<your system's CA bundle>`; grant such a reader gold
 ([access](gold.md#access)).
 
-## Retiring the old layer (not yet released)
+## The older tool
 
-The release after 0.18.0 removes the older tool and, with migration V35, its tables, views and functions. After V35 is
-applied, 0.18.0 refuses the database, so a rollback needs a restore. Version 1 of the daily Anki answers goes with its
-recorded runs; bronze, silver, gold and their readers are not touched. A laptop `.env` that points the older tool at
-this database stops working: the views it read are gone.
+0.19.0 removed it and, with migration V35, its tables, views and functions. 0.18.0 refuses a database with V35, so going
+back needs a restore. Version 1 of the daily Anki answers went with its recorded runs; bronze, silver, gold and their
+readers were not touched.
 
 ## First deployment
 
@@ -398,3 +398,25 @@ out-of-memory kill.
 Called inside the cluster on the server's own port: 384 open vault findings, 7,423 open Anki findings and 92 items
 waiting, as in gold, each counted in at most 0.14 s and 200 rows listed in at most 0.15 s. Not tested: the tool through
 the claude.ai connector, behind its sign-in.
+
+## Rollout of 0.19.0
+
+All times Warsaw, 2026-12-05. Built from commit `427d73d` as `episteme` `sha256:8a623c17...` and `episteme-mcp`
+`sha256:7bf2a9f3...`; promoted by atlas-apps commit `4cbe5b1`, which also drops the unused `ANKI__TIMEZONE`. Before the release,
+288 tests passed, the built image ran as the Atlas job on generated sources, and an upgrade was rehearsed with the built
+images: after a 0.18.0 sync and V35, every gold view held as many rows as before. The live schema `episteme` held only
+what V35 drops, all owned by the app, with nothing outside depending on it; the night's backup had completed.
+
+At 10:34 the migration job applied V35. A sync started at 10:40 through the console's own run code succeeded with no
+changes. Silver was not rebuilt. Both Argo CD applications were Synced and Healthy, an unsigned request to the MCP
+endpoint got 401, and PostgreSQL had not restarted.
+
+Checked after the sync:
+
+- The schema `episteme` holds only Flyway's history. The database went from 393 MB to 284 MB.
+- 34 metrics; 224,682 answers over 1,979 days. `powerbi` may use gold and not silver.
+- Through the MCP inside the cluster: 384 open vault findings, 7,423 open Anki findings and 92 items waiting, as with
+  0.18.0.
+
+Not tested: the tools through the claude.ai connector, and Power BI refreshing.
+

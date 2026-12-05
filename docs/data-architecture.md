@@ -234,7 +234,7 @@ after 0.18.0 (migration V35, see [PostgreSQL](postgres.md#the-old-layer)).
 3. **Gold.** Daily Anki answers moved here and checked against the older values, then further metrics (written, see
    [gold layer](gold.md)).
 4. **Consumers.** The restricted database user in Atlas, then the [EpistemeMCP](mcp.md) (both written), then Power BI.
-5. **Retire** the old tables and the tool that used them (written, migration V35; not yet released).
+5. **Retire** the old tables and the tool that used them (done in 0.19.0, migration V35).
 
 Current data is disposable until the owner says otherwise, so old tables may be dropped instead of migrated. Declare
 the data important once bronze runs and a restore has been tested.
