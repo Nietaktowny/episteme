@@ -236,6 +236,22 @@ after 0.18.0 (migration V35, see [PostgreSQL](postgres.md#the-old-layer)).
 4. **Consumers.** The restricted database user in Atlas, then the [EpistemeMCP](mcp.md) (both written), then Power BI.
 5. **Retire** the old tables and the tool that used them (done in 0.19.0, migration V35).
 
-Current data is disposable until the owner says otherwise, so old tables may be dropped instead of migrated. Declare
-the data important once bronze runs and a restore has been tested.
+The data was disposable until 2026-12-05. Since then it is [important](#the-data-is-important).
+
+## The data is important
+
+*Decided* by the owner on 2026-12-05, after bronze had run on Atlas and both kinds of restore had been tested (see
+[Atlas](atlas.md#restore-drills-of-2026-12-05)). This replaces the earlier rule that current data may be thrown away.
+
+- The database is never reset or discarded, and no change deletes or rewrites what bronze holds, without the owner's
+  explicit approval. The same holds for history in silver that bronze could not give again.
+- A schema change migrates the data. Dropping a table or column that holds data needs the owner's approval, and a restore
+  drill before the release.
+- A release with a migration is first rehearsed as an upgrade with the built images, and goes out only while the latest
+  backup and the archiving of changes are succeeding.
+- A rebuild of silver stays an ordinary operation: bronze gives it again.
+
+Recovery is by Atlas's `scripts/restore-database.py episteme`, to the latest state or, with `--time`, to a chosen
+moment. The script restores into a temporary instance and leaves the live database as it is. Backups are kept for 30
+days, so that is how far back a restore can reach.
 

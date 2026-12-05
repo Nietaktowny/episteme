@@ -268,8 +268,7 @@ used 58 MiB of its 192. Over its whole range, recall of due reviews was 89 % and
 
 ## Not yet verified
 
-Restoring to a chosen moment in the past, and an OAuth client connected to the
-EpistemeMCP.
+An OAuth client connected to the EpistemeMCP.
 
 ## Rollout of 0.12.1
 
@@ -436,3 +435,14 @@ the console's own run code succeeded with 7 records changed. Checked after it, a
 - An unsigned request to the MCP endpoint got 401.
 
 Not tested: Power BI importing the table.
+
+## Restore drills of 2026-12-05
+
+All times Warsaw. Both ran Atlas's `scripts/restore-database.py episteme`, each into a temporary instance from the
+off-site backup and the archived changes; both instances were deleted afterwards, and the live database was not restarted.
+
+- **Latest state (12:22 to 12:29).** All 36 tables had the same row counts and checksums as the live database. The
+  instance was healthy about 3 minutes after it was created. Atlas recorded the drill.
+- **A chosen moment (12:31 to 12:36): 10:20,** before migration V35 ran at 10:34. The restored database was at V34,
+  held the 16 tables of the old layer and no `gold.calendar`. Its 108 ingestions, 282,242 bronze records and 15,928
+  texts had the same checksums as the live rows inserted up to 10:20.
