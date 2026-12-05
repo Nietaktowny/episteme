@@ -123,7 +123,8 @@ WITH observed AS (
     FROM silver.load_step l
     JOIN silver.fact_ingestion f ON f.ingestion_id = l.ingestion_id AND NOT f.is_deleted
     LEFT JOIN silver.anki_collection_current c ON true
-    WHERE NOT l.is_deleted
+    -- The steps of the two sources only: other subjects, as the subject groups, take in the same ingestions.
+    WHERE l.subject IN ('obsidian', 'anki') AND NOT l.is_deleted
 ), first_seen AS MATERIALIZED (
     -- The first copy of each source: of Anki, the first that kept the text of notes.
     SELECT 1 AS source_system_sk, min(ingestion_id) AS ingestion_id FROM observed WHERE source_code = 'obsidian'

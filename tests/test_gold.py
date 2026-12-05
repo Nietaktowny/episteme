@@ -626,6 +626,9 @@ def test_vault_findings_and_what_waits(database):
         "30_Resources/Areas/B.md": "---\nparent: Gap\nupdated: 2026-01-01\n---\nTwin.",
         "00_Inbox/weekly_review/w.md": "---\ntype: weekly_review\ncreated: 2026-11-01\ntemplate_version: 2.0\n"
                                        "start_range: 2026-11-01\nend_range: 2026-10-01\n---\n",
+        # The note of subject groups is applied by its own step over the same ingestion: nothing may count twice.
+        "_system/My PKM/Subjects.md": "---\ntype: pkm_design\n---\n## Groups\n\n| Group | Subject |\n|---|---|\n"
+                                      "| Data | data_engineering |\n",
     }
     take_vault(database, vault)  # 2 November
     vault["30_Resources/Evergreen/Done.md"] += " More."
@@ -636,9 +639,11 @@ def test_vault_findings_and_what_waits(database):
     take_vault(database, vault, 48)  # 4 November
 
     def findings():
-        return {(row["item_label"], row["finding_label"], row["since_day"].day,
+        found = [(row["item_label"], row["finding_label"], row["since_day"].day,
                  row["until_day"] and row["until_day"].day, row["seen_at_first"], row["state_label"])
-                for row in rows(database, "SELECT * FROM gold.vault_findings")}
+                 for row in rows(database, "SELECT * FROM gold.vault_findings")]
+        assert len(found) == len(set(found))
+        return set(found)
 
     assert findings() == {
         ("Wait", "Open project with closing date", 2, None, True, "Open"),  # renamed on the 4th: it goes on
