@@ -26,6 +26,7 @@ Version 0.15.0, also that day, adds projects and tasks (see [Rollout of 0.15.0](
 
 Version 0.16.0, on 2026-12-05, adds daily notes and weekly reviews (see [Rollout of 0.16.0](#rollout-of-0160)).
 Version 0.17.0, the same day, adds vault and Anki health (see [Rollout of 0.17.0](#rollout-of-0170)).
+Version 0.18.0, the same day, lets the EpistemeMCP list findings and what waits (see [Rollout of 0.18.0](#rollout-of-0180)).
 
 ## What the jobs do
 
@@ -406,3 +407,17 @@ Checked read-only as `powerbi`:
   161 notes without a domain tag appeared on the 4th and were gone on the 5th.
 - 92 items waiting in the vault.
 - 18,687 cards, 412 suspended and 2,556 lapsed, as Anki MCP counts them; 9,463 new cards and 4,855 lapses.
+
+## Rollout of 0.18.0
+
+All times Warsaw, 2026-12-05. Built from commit `f1be492` as `episteme` `sha256:4c11f3c3...` and `episteme-mcp`
+`sha256:7b0596ac...`; promoted by atlas-apps commit `96ba83e`. It adds `list_items` to the EpistemeMCP and no migration, so
+silver was not rebuilt. The full suite had 2488 passed and 1 skipped, and the built images were rehearsed.
+
+At 08:58 the migration job found the schema at V34, and a sync started by hand at 08:59 succeeded. Both Argo CD
+applications were Synced and Healthy, an unsigned request to the MCP endpoint got 401, and PostgreSQL recorded no
+out-of-memory kill.
+
+Called inside the cluster on the server's own port: 384 open vault findings, 7,423 open Anki findings and 92 items
+waiting, as in gold, each counted in at most 0.14 s and 200 rows listed in at most 0.15 s. Not tested: the tool through
+the claude.ai connector, behind its sign-in.
