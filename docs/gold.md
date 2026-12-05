@@ -4,7 +4,7 @@ Gold holds the metrics, and is what consumers read. It is PostgreSQL only, in th
 over [silver](silver.md), so a changed rule needs a migration and no reload. See the
 [data architecture](data-architecture.md#gold-decided). Begun with migration V25; V26 added the metrics beyond the
 daily answers, V27 the [reader](#access), V28 subjects and the splits,
-V29 the knowledge flow of the vault, V30 the growth of Anki areas, V31 the knowledge held, V32 projects and tasks and V33 daily notes and weekly reviews. What is still to come is in
+V29 the knowledge flow of the vault, V30 the growth of Anki areas, V31 the knowledge held, V32 projects and tasks, V33 daily notes and weekly reviews and V34 vault and Anki health. What is still to come is in
 [Learning and productivity metrics](metrics.md).
 
 | View | One row per | Holds |
@@ -58,6 +58,10 @@ measures can be added over days and over its dimensions. A ratio is divided only
 | `vault.daily_notes.daily` 1 | `vault_daily_notes_daily` | `days`, `days_with_note`, `days_with_own_text`, `daily_notes`, `words`, `days_since_previous_note`, `with_previous_note`, `days_since_previous_written`, `with_previous_written`; ratios `share_with_note`, `share_with_own_text`, `mean_words`, `mean_days_between_notes`, `mean_days_between_written` | none |
 | `vault.reviews.daily` 1 | `vault_reviews_daily` | `reviews`, `with_range`, `range_days`, `daily_notes_covered`, `written_days_covered`, `days_since_previous`, `with_previous`, `days_not_covered`, `days_covered_twice`, `with_previous_range`, `with_my_review`, `my_review_filled`, `my_review_words`; ratios `mean_range_days`, `mean_daily_notes_covered`, `share_of_days_with_note`, `mean_days_between`, `my_review_filled_share` | `review_label` |
 | `vault.review_age.daily` 1 | `vault_review_age_daily` | `days_since_review`, `days_since_covered` (stocks) | none |
+| `vault.findings.daily` 1 | `vault_findings_daily` | `open_findings`, `open_days` (stocks), `findings_opened`, `findings_closed`; ratio `mean_days_open` | `finding_label`, `note_type_label`, `folder_label`, `archive_label`, as is |
+| `anki.findings.daily` 1 | `anki_findings_daily` | as above | `finding_label`, `note_type_label`, as is |
+| `vault.ages.daily` 1 | `vault_ages_daily` | `waiting_items`, `waiting_days`, `at_least` (stocks); ratio `mean_waiting_days` | `waiting_label`, `folder_label`, `archive_label`, `lane_label`, as is |
+| `anki.card_health.daily` 1 | `anki_card_health_daily` | `cards`, `new_cards`, `new_waiting_days`, `suspended_cards`, `suspended_days`, `suspended_at_least`, `lapsed_cards`, `lapses` (stocks); ratios `new_share`, `mean_days_new`, `suspended_share`, `mean_days_suspended`, `lapsed_share` | Anki splits, `lapses_label` |
 
 The exact filters and coverage rules are in `gold.metric`.
 
@@ -151,6 +155,19 @@ Measured on 2026-12-05, with V33, on a copy of the local vault in a PostgreSQL l
 daily note, the 214 of them with own text and the words of each equalled a separate count of the files, sampled empty
 and written days read as such, and the 12 weekly reviews, their ranges and My review words matched the notes. Each
 metric took under 0.2 s and no process was killed.
+
+Measured on 2026-12-05, with V34, on copies of the local collection and vault in a PostgreSQL limited to 512 MiB:
+cards, new, suspended and lapsed cards, lapses and the 4,342 notes without a domain tag equalled direct counts of the
+collection file; the findings against the old health rules are in [Metrics](metrics.md#compared-with-the-old-rules).
+Reading all of the card health took 5 s, the findings under 0.4 s, and no process was killed.
+
+## Lists beside the metrics
+
+`gold.vault_findings` and `gold.anki_findings` hold one row per finding: `finding_label`, `old_rule` (the health rule
+of the earlier layers that found the same), `item_label`, `since_day`, `until_day`, `days_open`, `seen_at_first` (it
+was there when first observed, so it may be older) and `state_label` (Open, Gone or Note gone). `gold.vault_ages`
+lists what waits in the vault on the latest observed day, since when, and whether that is only a lower bound.
+Findings carry no severity and no limit.
 
 ## Focus
 

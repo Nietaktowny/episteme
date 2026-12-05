@@ -78,7 +78,7 @@ def test_definitions_and_freshness_come_with_the_values(database, collection):
     found = {row["source_code"]: row for row in rows(database, "SELECT * FROM gold.source_freshness")}
     assert found["anki"]["freshness"] == "stale"  # observed in the past
     assert (found["anki"]["last_attempt_status"], found["anki"]["ingestions_waiting"],
-            found["anki"]["open_findings"]) == ("Accepted", 0, 0)
+            found["anki"]["open_findings"]) == ("Accepted", 0, 7)
     (metric,) = rows(database, "SELECT * FROM gold.metric WHERE metric_code = 'anki.answers.daily'")
     (row,) = rows(database, f"SELECT DISTINCT metric_code, metric_version FROM gold.{metric['relation_name']}")
     assert (row["metric_code"], row["metric_version"]) == (metric["metric_code"], metric["metric_version"])
@@ -410,7 +410,7 @@ def test_every_metric_can_be_queried_by_its_definition(database, collection):
     take(database, collection, FIRST)
     take_vault(database, VAULT)
     definitions = rows(database, "SELECT * FROM gold.metric JOIN gold.metric_query USING (metric_code, metric_version)")
-    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 30
+    assert len(definitions) == len(rows(database, "SELECT 1 FROM gold.metric")) == 34
     for metric in definitions:
         columns = {row["column_name"] for row in rows(
             database, """SELECT column_name FROM information_schema.columns
@@ -606,6 +606,127 @@ def test_daily_notes_and_weekly_reviews(database):
         "11-01": (1, 2)}
 
     names = ("vault_daily_notes_daily", "vault_reviews_daily", "vault_review_age_daily")
+    before = [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names]
+    silver.rebuild(database.engine)
+    assert [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names] == before
+
+
+def test_vault_findings_and_what_waits(database):
+    def project(status, text="", extra=""):
+        return f"---\ntype: project\nstatus: {status}\ncreated: 2026-10-01\n{extra}---\n## Log\n### 2026-10-30\n{text}"
+
+    vault = {
+        "10_Projects/Report.md": project("active"),
+        "10_Projects/Wait.md": project("paused", "Waiting.", "closed_date: 2026-10-02\n"),
+        "00_Inbox/meeting.md": "---\ntype: meeting\nstatus: inbox\ncreated: 2026-10-31\n---\nNotes.",
+        "30_Resources/Evergreen/Gap.md": "",
+        "30_Resources/Evergreen/Done.md": "---\ntype: evergreen\nankified_date: 2026-10-01\n---\nOld.",
+        "30_Resources/Areas/A.md": "---\ntype: area\ncreated: 2026-10-01\nparent: '[[Nowhere]]'\nreview_cycle: weekly\nlast_review: 2026-10-20\n"
+                                   "template_version: 1.2\n---\nTwin.",
+        "30_Resources/Areas/B.md": "---\nparent: Gap\nupdated: 2026-01-01\n---\nTwin.",
+        "00_Inbox/weekly_review/w.md": "---\ntype: weekly_review\ncreated: 2026-11-01\ntemplate_version: 2.0\n"
+                                       "start_range: 2026-11-01\nend_range: 2026-10-01\n---\n",
+    }
+    take_vault(database, vault)  # 2 November
+    vault["30_Resources/Evergreen/Done.md"] += " More."
+    vault["10_Projects/Report.md"] = project("paused")
+    vault["30_Resources/Areas/Nowhere.md"] = "---\ntype: area\n---\nHere now."
+    take_vault(database, vault, 24)  # 3 November
+    vault["40_Archive/Wait.md"] = vault.pop("10_Projects/Wait.md")
+    take_vault(database, vault, 48)  # 4 November
+
+    def findings():
+        return {(row["item_label"], row["finding_label"], row["since_day"].day,
+                 row["until_day"] and row["until_day"].day, row["seen_at_first"], row["state_label"])
+                for row in rows(database, "SELECT * FROM gold.vault_findings")}
+
+    assert findings() == {
+        ("Wait", "Open project with closing date", 2, None, True, "Open"),  # renamed on the 4th: it goes on
+        ("A", "Unknown note type", 2, None, True, "Open"),
+        ("Nowhere", "Unknown note type", 3, None, False, "Open"),
+        ("A", "Parent link leads nowhere", 2, 3, True, "Gone"),
+        ("B", "Parent not written as a link", 2, None, True, "Open"),
+        ("B", "Property no longer used", 2, None, True, "Open"),
+        ("B", "No type", 2, None, True, "Open"),
+        ("A", "Same text as another note", 2, None, True, "Open"),
+        ("B", "Same text as another note", 2, None, True, "Open"),
+        ("w", "Range ends before it starts", 2, None, True, "Open"),
+    }
+    stock = amounts(database, "vault_findings_daily", ("open_findings", "open_days", "findings_opened",
+                                                       "findings_closed"), "day")
+    assert {day[0][5:]: values for day, values in stock.items()} == {
+        "11-02": (9, 0, 0, 0), "11-03": (9, 8, 1, 1), "11-04": (9, 17, 0, 0)}
+
+    waiting = {(row["item_label"], row["waiting_label"], row["since_day"].isoformat()[5:], row["is_lower_bound"])
+               for row in rows(database, "SELECT * FROM gold.vault_ages")}
+    assert waiting == {
+        ("Report", "Project paused", "11-03", False), ("Wait", "Project paused", "11-02", True),
+        ("meeting", "Meeting in inbox", "10-31", False), ("Gap", "Evergreen placeholder open", "11-02", True),
+        ("Done", "Evergreen changed since ankified", "11-03", False),
+        ("A", "Since last review (weekly cycle)", "10-20", False)}
+    ages = amounts(database, "vault_ages_daily", ("waiting_items", "waiting_days"), "waiting_label",
+                   where="day = DATE '2026-11-02'")
+    assert ages == {("Active project untouched",): (1, 3), ("Project paused",): (1, 0), ("Meeting in inbox",): (1, 2),
+                    ("Evergreen placeholder open",): (1, 0), ("Since last review (weekly cycle)",): (1, 13)}
+
+    names = ("vault_findings", "vault_findings_daily", "vault_ages", "vault_ages_daily")
+    before = [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names]
+    silver.rebuild(database.engine)
+    assert [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names] == before
+
+
+def test_anki_findings_and_card_health(database, collection):
+    real_card_ids(collection)
+    cards = dict(rows_of(collection, "SELECT id, nid FROM cards ORDER BY id"))
+    first = list(cards)[0]
+    take(database, collection, FIRST)  # 16 March
+    total = len(cards)
+
+    def stock(day):
+        (row,) = rows(database, f"""SELECT sum(cards) AS cards, sum(new_cards) AS new, sum(suspended_cards) AS suspended,
+            sum(suspended_days) AS days, sum(suspended_at_least) AS at_least, sum(lapsed_cards) AS lapsed,
+            sum(lapses) AS lapses FROM gold.anki_card_health_daily WHERE day = DATE '{day}'""")
+        return {k: round(float(v or 0), 6) for k, v in row.items()}
+
+    expected = dict(rows_of(collection, """SELECT 'new', count(*) FILTER (WHERE type = 0) FROM cards
+        UNION ALL SELECT 'suspended', count(*) FILTER (WHERE queue = -1) FROM cards
+        UNION ALL SELECT 'lapsed', count(*) FILTER (WHERE lapses > 0) FROM cards
+        UNION ALL SELECT 'lapses', sum(lapses) FROM cards"""))
+    before = stock("2023-03-16")
+    assert before == {"cards": total, "days": 0, "at_least": expected["suspended"], **expected}
+    untagged = len(rows_of(collection, "SELECT id FROM notes WHERE lower(tags) NOT LIKE '%domain::_%'"))
+    found = amounts(database, "anki_findings", ("days_open",), "finding_label")
+    count = rows(database, """SELECT count(*) AS n FROM gold.anki_findings
+        WHERE finding_label = 'Anki note without domain tag' AND seen_at_first AND until_day IS NULL""")
+    assert count[0]["n"] == untagged and found is not None
+
+    edit(collection, f"UPDATE cards SET queue = -1, mod = mod + 1 WHERE id = {first}")
+    tag(collection, cards[first], "domain::statistics")
+    take(database, collection, FIRST + timedelta(days=1))
+    take(database, collection, FIRST + timedelta(days=3))
+    after = stock("2023-03-19")
+    fresh = int(dict(rows_of(collection, f"SELECT id, queue FROM cards WHERE id = {first}"))[first] == -1)
+    assert after["suspended"] == expected["suspended"] + fresh
+    assert after["days"] == expected["suspended"] * 3 + 2 and after["at_least"] == expected["suspended"]
+    (row,) = rows(database, f"""SELECT count(*) AS n FROM gold.anki_findings
+        WHERE finding_label = 'Anki note without domain tag' AND state_label = 'Gone' AND days_open = 1""")
+    assert row["n"] == 1
+    daily = amounts(database, "anki_findings_daily", ("findings_closed",), "day",
+                    where="finding_label = 'Anki note without domain tag'")
+    assert {k[0][5:]: v for k, v in daily.items()} == {"03-17": (1,)}
+
+    one_note, other = [row[0] for row in rows_of(collection, """SELECT id FROM notes
+        WHERE mid = (SELECT mid FROM notes GROUP BY mid HAVING count(*) > 1 LIMIT 1) ORDER BY id LIMIT 2""")]
+    edit(collection, f"UPDATE notes SET flds = '<div>Same&nbsp;front</div>' || char(31) || '<br>', mod = mod + 1 WHERE id = {one_note}",
+         f"UPDATE notes SET flds = 'same front' || char(31) || '<img src=\"a.png\">', mod = mod + 1 WHERE id = {other}")
+    take(database, collection, FIRST + timedelta(days=4))
+    found = {(row["finding_code"], row["n"]) for row in rows(database, """SELECT finding_code, count(*) AS n
+        FROM silver.anki_finding f JOIN silver.anki_note_current c ON c.anki_note_label = f.item_label
+        WHERE c.note_id = ANY($ids::bigint[]) AND until_day IS NULL
+          AND finding_code IN ('duplicate_front', 'empty_field') GROUP BY 1""", ids=[one_note, other])}
+    assert found == {("duplicate_front", 2), ("empty_field", 1)}
+
+    names = ("anki_findings", "anki_findings_daily", "anki_card_health_daily")
     before = [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names]
     silver.rebuild(database.engine)
     assert [sorted(map(repr, rows(database, f"SELECT * FROM gold.{name}"))) for name in names] == before

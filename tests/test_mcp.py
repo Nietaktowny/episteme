@@ -36,7 +36,7 @@ def gold(database, postgres_url, collection):
 
 def test_metrics_are_listed_with_what_they_cover(gold):
     found = {metric["metric"]: metric for metric in gold.list_metrics()}
-    assert len(found) == 30
+    assert len(found) == 34
     assert found["anki.recall.daily"]["ratios"] == ["recall", "mature_recall"]
     assert (found["anki.recall.daily"]["first_day"], found["anki.recall.daily"]["last_day"]) == ("2023-03-09",
                                                                                               found["anki.answers.daily"]["last_day"])

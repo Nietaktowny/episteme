@@ -30,21 +30,36 @@ STATUSES = {
     "pkm_design": {"draft", "active", "frozen", "deprecated"},
 }
 SOURCE_KINDS = {"article", "book", "docs", "video", "course", "chat"}
+#: The types of note the Properties note registers.
+NOTE_TYPES = {"pkm_design", "lane", "project", "evergreen", "source", "daily_note", "weekly_review", "weekly_status",
+              "meeting", "roadmap", "words_list", "template"}
+REVIEW_CYCLES = {"weekly", "monthly"}
+#: Properties the vault no longer uses.
+DEPRECATED_PROPERTIES = ("updated", "lane_tag", "related", "area", "ankified")
 #: Date properties, and the column each becomes.
 DATE_PROPERTIES = {"created": "created_on", "updated": "updated_on", "closed_date": "closed_on",
                    "consumed_on": "consumed_on", "ankified_date": "ankified_on",
-                   "start_range": "range_start_on", "end_range": "range_end_on"}
+                   "start_range": "range_start_on", "end_range": "range_end_on",
+                   "last_review": "last_reviewed_on"}
 
 _REASONS = {
     "unreadable_properties": "The properties of the note cannot be read.",
     "not_utf8": "The file is not valid UTF-8 text, so it is not kept exactly.",
-    "deprecated_property": "The vault no longer uses this property; lane replaces area.",
+    "deprecated_property": "The vault no longer uses this property.",
     "conflicting_values": "The note names one lane in lane and another in area. The one in lane is used.",
     "misspelled_value": "A known other spelling of a value.",
     "not_canonical_form": "The value is not written in its canonical form.",
     "invalid_value": "The value is not one the property allows.",
     "invalid_date": "The value is not a date as YYYY-MM-DD.",
     "unknown_lane": "No note in 20_Lanes defines this lane.",
+    "missing_value": "A property the note should state is not stated.",
+    "unexpected_value": "The note states a property it should not have yet.",
+    "inverted_range": "The range ends before it starts.",
+    "not_a_list": "The property should be a list.",
+    "unknown_link": "The link leads to no note.",
+    "untyped_note": "The note states no type, and its folder implies none.",
+    "empty_note": "The file is empty and is not a placeholder of an Evergreen note.",
+    "duplicate_content": "Another note has the same text.",
     "duplicate_task_id": "Another task has the same id.",
     "invalid_subject_map": "The Groups table of the Subjects note cannot be read; the last good one is used.",
     "missing_subject_map": "The Subjects note is gone; the last groups read are used.",
@@ -295,7 +310,7 @@ def read_note(path: str, payload: Mapping[str, Any], body: str, aliases: Mapping
         "authors": [], "organization": None, "url": None, "publication_year": None, "template_version": None,
         **{column: None for column in DATE_PROPERTIES.values()},
         "has_readable_properties": readable, "link_targets": links(body, properties),
-        "log_days": [], "dod_boxes": None, "dod_ticked": None, "thought_words": None, "review_words": None,
+        "log_days": [], "dod_boxes": None, "dod_ticked": None, "thought_words": None, "review_words": None, "review_cycle": None, "parent_text": None,
     })
     if not readable:
         note.finding("", "unreadable_properties", payload.get("frontmatter_error") or "")
@@ -332,7 +347,7 @@ def read_note(path: str, payload: Mapping[str, Any], body: str, aliases: Mapping
     topics = properties.get("topics")
     if not _empty(topics):
         if not isinstance(topics, list):
-            note.finding("topics", "not_canonical_form", topics)
+            note.finding("topics", "not_a_list", topics)
             topics = [topics]
         for topic in topics:
             cleaned = _clean(note, "topics", topic, "topic", aliases) if isinstance(topic, str) else None
@@ -357,7 +372,61 @@ def read_note(path: str, payload: Mapping[str, Any], body: str, aliases: Mapping
             columns[column] = _date(value)
             if columns[column] is None:
                 note.finding(name_, "invalid_date", value)
+    _check_properties(note, path, payload, properties)
     return note
+
+
+def _template_version(properties: Mapping[str, Any]) -> float:
+    try:
+        return float(str(properties.get("template_version")))
+    except ValueError:
+        return 0.0
+
+
+def _check_properties(note: Note, path: str, payload: Mapping[str, Any], properties: Mapping[str, Any]) -> None:
+    """What the Properties note of the vault asks of a note, beyond what its values are. Tools write the notes of
+    ``_system``, so their type and creation are not asked for. Notes of templates older than 1.1 predate ``created``
+    and the range of a review."""
+    columns, system = note.columns, path.startswith("_system/")
+    current = _template_version(properties) >= 1.1
+    declared, note_type = columns["declared_type"], columns["note_type"]
+    if declared and declared not in NOTE_TYPES and not system:
+        note.finding("type", "invalid_value", declared)
+    readable = columns["has_readable_properties"]
+    if readable and note_type and payload.get("size") and current and not system and _empty(properties.get("created")):
+        note.finding("created", "missing_value")
+    if note_type == "project":
+        if columns["status"] in ("done", "abandoned") and _empty(properties.get("closed_date")):
+            note.finding("closed_date", "missing_value", columns["status"])
+        if columns["status"] in ("active", "paused") and not _empty(properties.get("closed_date")):
+            note.finding("closed_date", "unexpected_value", properties["closed_date"])
+    if note_type == "source" and _empty(properties.get("kind")):
+        note.finding("kind", "missing_value")
+    for name in DEPRECATED_PROPERTIES:
+        # An area with a value is reported where lanes are read.
+        if name in properties and (name != "area" or _empty(properties[name])):
+            note.finding(name, "deprecated_property", properties[name])
+    cycle = properties.get("review_cycle")
+    if not _empty(cycle):
+        columns["review_cycle"] = _text(cycle)
+        if columns["review_cycle"] not in REVIEW_CYCLES:
+            note.finding("review_cycle", "invalid_value", cycle)
+    parent = properties.get("parent")
+    if not _empty(parent):
+        # An unquoted [[link]] is read by YAML as a list in a list.
+        if isinstance(parent, list) and len(parent) == 1 and isinstance(parent[0], list) and len(parent[0]) == 1:
+            parent = f"[[{parent[0][0]}]]"
+        if isinstance(parent, str) and _ONE_LINK.fullmatch(parent.strip()):
+            columns["parent_text"] = parent.strip()
+        else:
+            note.finding("parent", "not_canonical_form", parent)
+    if note_type == "weekly_review":
+        for name in ("start_range", "end_range"):
+            if current and _empty(properties.get(name)):
+                note.finding(name, "missing_value")
+        start, end = columns["range_start_on"], columns["range_end_on"]
+        if start and end and start > end:
+            note.finding("end_range", "inverted_range", f"{start} > {end}")
 
 
 def _clean(note: Note, name: str, value: str, kind: str, aliases: Mapping[tuple[str, str], str]) -> str | None:
@@ -404,12 +473,16 @@ def _read_lane(note: Note, properties: Mapping[str, Any], aliases: Mapping[tuple
 
 # Loading ------------------------------------------------------------------------------------------------------------
 
+#: The reasons that depend on other notes.
+_VAULT_WIDE = ("unknown_lane", "unknown_link", "untyped_note", "empty_note", "duplicate_content")
+
 NOTE_COLUMNS = [
     "note_path", "note_label", "note_description", "note_sort", "title", "folder", "top_folder", "is_archived",
     "is_template", "declared_type", "note_type", "note_type_label", "status", "status_label", "kind", "kind_label",
     "lane_key", "lane_text", "area_text", "domain_key", "domain_text", "topic_keys", "link_targets", "authors",
     "organization", "url", "publication_year", "template_version", *DATE_PROPERTIES.values(),
-    "has_readable_properties", "log_days", "dod_boxes", "dod_ticked", "thought_words", "review_words",
+    "has_readable_properties", "log_days", "dod_boxes", "dod_ticked", "thought_words", "review_words", "review_cycle",
+    "parent_text",
 ]
 TASK_COLUMNS = ["task_id", "task_label", "task_description", "task_sort", "task_text", "note_key", "priority",
                 "priority_label", "priority_sort", "recurrence", "depends_on", "created_on"]
@@ -504,8 +577,9 @@ class _Run:
 
     def retire(self, table: str, key: str, rows: Sequence[int]) -> None:
         if rows:
-            self.engine.execute(f"UPDATE silver.{table} SET is_deleted = true WHERE {key} = ANY($rows::bigint[])",
-                                {"rows": list(rows)})
+            ended = ", resolved_ingestion_id = $ingestion" if table == "reject" else ""
+            self.engine.execute(f"UPDATE silver.{table} SET is_deleted = true{ended} WHERE {key} = ANY($rows::bigint[])",
+                                {"rows": list(rows), **({"ingestion": self.ingestion} if ended else {})})
 
     def findings(self, entity: str, natural_keys: Sequence[str] | None, reasons: Sequence[str],
                  found: Mapping[tuple[str, str, str], str]) -> None:
@@ -756,14 +830,41 @@ class _Run:
     def _note_findings(self, paths: list[str], parsed: Mapping[str, Note], desired: Mapping[int, Mapping]) -> None:
         found = {(path, name, reason): ", ".join(values)
                  for path, note in parsed.items() for (name, reason), values in note.findings.items()}
-        self.findings("note", paths, [r for r in _REASONS if r not in ("unknown_lane", "duplicate_task_id", "invalid_subject_map",
-                                                         "missing_subject_map")], found)
-        # Whether a lane is defined depends on other notes, so every note is looked at.
+        self.findings("note", paths, [r for r in _REASONS if r not in (*_VAULT_WIDE, "duplicate_task_id",
+                                                         "invalid_subject_map", "missing_subject_map")], found)
+        self.findings("note", None, _VAULT_WIDE, self._vault_findings(desired))
+    def _vault_findings(self, desired: Mapping[int, Mapping]) -> dict[tuple[str, str, str], str]:
+        """What depends on other notes, so every note is looked at: lanes without a note, parents that lead nowhere,
+        untyped, empty and identical notes."""
+        live = {key: note for key, note in desired.items() if key > 0 and not note["is_deleted"]}
         undefined = {row["lane_key"]: row["lane_code"] for row in self.engine.fetch_all(
             "SELECT lane_key, lane_code FROM silver.lane_current WHERE lane_key > 0 AND NOT is_defined")}
-        self.findings("note", None, ["unknown_lane"], {
-            (note["note_path"], "lane", "unknown_lane"): undefined[note["lane_key"]]
-            for note in desired.values() if not note["is_deleted"] and note["lane_key"] in undefined})
+        found = {(note["note_path"], "lane", "unknown_lane"): undefined[note["lane_key"]]
+                 for note in live.values() if note["lane_key"] in undefined}
+        index = LinkIndex({note["note_path"]: key for key, note in live.items()})
+        files = {row["note_key"]: row for row in self.engine.fetch_all("""
+            SELECT DISTINCT ON (note_key) note_key, size_bytes, body_hash, word_count
+            FROM silver.fact_note_state WHERE NOT is_deleted ORDER BY note_key, ingestion_id DESC""")}
+        # Archived notes are not asked to be typed or filled, nor are they copies of anything.
+        kept = {key: note for key, note in live.items() if not note["is_archived"] and files.get(key)}
+        bodies = Counter(files[key]["body_hash"] for key in kept if files[key]["word_count"])  # no text, no copy
+        for note in live.values():
+            if note["parent_text"]:
+                for target in links("", {"parent": note["parent_text"]}):
+                    if index.resolve(target, note["note_path"]) == -1:
+                        found[note["note_path"], "parent", "unknown_link"] = note["parent_text"]
+        for key, note in kept.items():
+            path, state = note["note_path"], files[key]
+            if note["is_template"]:
+                continue
+            if note["note_type"] is None and not path.startswith(("_system/", "00_Inbox/")):
+                found[path, "type", "untyped_note"] = ""
+            if not state["size_bytes"]:
+                if note["note_type"] != "evergreen":
+                    found[path, "", "empty_note"] = ""
+            elif state["word_count"] and bodies[state["body_hash"]] > 1:
+                found[path, "", "duplicate_content"] = state["body_hash"][:12]
+        return found
 
     # Tasks -----------------------------------------------------------------------------------------------------------
 

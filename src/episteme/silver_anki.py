@@ -15,6 +15,14 @@ REVIEW_BATCH = 20_000
 NOTE_BATCH = 2_000
 TITLE_LENGTH = 80
 
+#: Why an Anki note is reported.
+_NOTE_REASONS = {
+    "no_subject": "The note has no domain tag.",
+    "empty_first_field": "The first field of the note is empty.",
+    "empty_field": "Another field of the note is empty.",
+    "duplicate_front": "Another note of the same type has the same first field.",
+}
+
 _SOUND = re.compile(r"\[sound:[^\]]*\]")
 _CLOZE = re.compile(r"\{\{c\d+::(.*?)(?:::[^{}]*?)?\}\}", re.S)
 _HIDDEN = re.compile(r"<(style|script)\b.*?</\1>", re.S | re.I)
@@ -67,6 +75,7 @@ def load_ingestion(engine: PostgresEngine, ingestion: int) -> None:
     if changed & {"note", "note_type"}:
         run.notes()
         run.tags()
+        run.findings()
     if changed & {"card", "note", "note_type", "deck", "deck_options"}:
         run.cards()
     if "card" in changed:
@@ -296,6 +305,51 @@ class _Run:
             LEFT JOIN silver.dim_anki_note old ON old.note_id = c.note_id AND old.is_current
             LEFT JOIN silver.dim_anki_note_type t ON t.anki_note_type_key = c.anki_note_type_key AND t.is_current""")
         self.version("anki_note", "note_id", columns)
+
+    def findings(self) -> None:
+        """Bring the live findings about notes in line with the notes as they are now: without a subject, with an
+        empty field, or with the same first field as another note of their type."""
+        reasons = ", ".join(f"('{code}', '{text}')" for code, text in _NOTE_REASONS.items())
+        self.stage("wanted_finding", """
+            WITH note AS (
+                SELECT n.note_id::text AS natural_key, n.anki_note_type_key, n.tags, n.fields, t.field_names
+                FROM silver.dim_anki_note n
+                LEFT JOIN silver.dim_anki_note_type t
+                     ON t.anki_note_type_key = n.anki_note_type_key AND t.is_current
+                WHERE n.is_current AND NOT n.is_deleted AND n.note_id IS NOT NULL
+            ), field AS (
+                SELECT n.natural_key, n.anki_note_type_key, f.name, f.position,
+                       silver.field_text(n.fields ->> f.name) AS shown
+                FROM note n CROSS JOIN LATERAL unnest(n.field_names) WITH ORDINALITY AS f (name, position)
+                WHERE n.fields ? f.name
+            ), front AS (
+                SELECT natural_key, anki_note_type_key, md5(lower(shown)) AS mark,
+                       count(*) OVER (PARTITION BY anki_note_type_key, md5(lower(shown))) AS same
+                FROM field WHERE position = 1 AND shown <> ''
+            )
+            SELECT natural_key, 'tags' AS field, 'no_subject' AS reason_code, '' AS rejected_value
+            FROM note n
+            WHERE NOT EXISTS (SELECT 1 FROM unnest(n.tags) AS tag WHERE lower(tag) LIKE 'domain::_%')
+            UNION ALL
+            SELECT natural_key, '', 'empty_first_field', left(name, 200) FROM field WHERE position = 1 AND shown = ''
+            UNION ALL
+            SELECT natural_key, '', 'empty_field', left(string_agg(name, ', ' ORDER BY position), 200)
+            FROM field WHERE position > 1 AND shown = '' GROUP BY natural_key
+            UNION ALL
+            SELECT natural_key, '', 'duplicate_front', left(mark, 12) FROM front WHERE same > 1""")
+        same = """r.natural_key = w.natural_key AND r.field = w.field AND r.reason_code = w.reason_code
+                  AND r.rejected_value = w.rejected_value"""
+        mine = "r.source_system_sk = 2 AND r.entity = 'anki_note' AND NOT r.is_deleted"
+        self.execute(f"""
+            UPDATE silver.reject r SET is_deleted = true, resolved_ingestion_id = $ingestion
+            WHERE {mine} AND NOT EXISTS (SELECT 1 FROM wanted_finding w WHERE {same})""")
+        self.execute(f"""
+            INSERT INTO silver.reject
+                (source_system_sk, entity, natural_key, field, rejected_value, reason_code, reason, ingestion_id)
+            SELECT 2, 'anki_note', w.natural_key, w.field, w.rejected_value, w.reason_code, k.reason, $ingestion
+            FROM wanted_finding w JOIN (VALUES {reasons}) AS k (reason_code, reason) USING (reason_code)
+            WHERE NOT EXISTS (SELECT 1 FROM silver.reject r WHERE {mine} AND {same})
+            ORDER BY w.natural_key, w.reason_code""")
 
     def tags(self) -> None:
         columns = ["anki_tag_label", "anki_tag_description", "anki_tag_sort", "root_tag_label", "depth"]

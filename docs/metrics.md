@@ -87,8 +87,35 @@ load.
 | Y1–Y4 (sync and check runs) | data status, not vault health |
 | E1–E5 (questions of the log) | not rules; the history answers them |
 
-For Anki the old rules have almost nothing. To be added: notes without a `domain::` tag, empty fields, duplicate
+For Anki the old rules have almost nothing. Added: notes without a `domain::` tag, empty fields, duplicate
 fronts, repeatedly failed cards, and how long new and suspended cards have waited.
+
+| Metric | Measures | History from |
+|---|---|---|
+| `vault.findings` | findings open on a day, the days they have been open, those that appeared and went | first load |
+| `vault.ages` | ankified Evergreens changed since, open placeholders, meetings in inbox, active projects untouched, paused projects, notes since their last review: how many and for how long | stated days, else first load |
+| `anki.findings` | Anki notes without a domain tag, with an empty field, with the same first field as another | first copy with text, 2026-12-03 |
+| `anki.card_health` | new and suspended cards and how long they have waited, lapses | first load, 2026-12-03 |
+
+The findings and what waits are listed one by one in `gold.vault_findings`, `gold.anki_findings` and
+`gold.vault_ages`. An Evergreen waiting to be ankified (K1) is `vault.ankification_waiting`, overdue tasks (T1)
+`vault.tasks_overdue`, and gaps between weekly reviews (D2) `vault.reviews`.
+
+### Compared with the old rules
+
+On 2026-12-05, on one copy of the local vault, the old rules and the new findings named the same notes for R3 (28),
+R4 (2), S2 (10) and S5 (1), neither found any for R2, R5, R10 to R15, R17, R18, D2, D4, K2 or T1, and both found 79
+Evergreens waiting 60 days or more (K1) and 3 notes past their review cycle (D1). The differences:
+
+| Rule | Old, new | Why |
+|---|---|---|
+| R1, R6, R7, R8, R16 | 9, 8; 2, 1; 172, 171; 16, 14; 4, 2 | archived templates and one template with unreadable properties are not checked as notes |
+| R9 | 0, 24 | `area` counts as a lane, so archived notes naming an area without a lane note are found |
+| R19 | 0, 5 | every note's domain is checked, not only Evergreens': archived MOCs |
+| K3, D5, D6 | by file time | ages come from stated days, log entries and observed changes of the text, and from the first load where there are none |
+
+Notes without any text are not copies of each other (S2). A rename keeps a finding open; the old rules closed it and
+opened another.
 
 `anki.deck_activity` is replaced by the deck splits.
 
@@ -101,7 +128,7 @@ fronts, repeatedly failed cards, and how long new and suspended cards have waite
 | 3. Knowledge held (done) | cards held, backlog | today's figures reconcile with Anki, differences explained |
 | 4. Projects and tasks (done) | projects, project updates, tasks; splits of notes written | monthly counts match the vault |
 | 5. Daily notes and reviews (done) | daily notes, weekly reviews | empty and written days match sampled notes |
-| 6. Vault and Anki health | findings and ages, with history | the same findings as the old rules, differences explained |
+| 6. Vault and Anki health (done) | findings and ages, with history | the same findings as the old rules, differences explained |
 | 7. Afterwards | documentation search and site for the EpistemeMCP, then [Anki freshness](anki-production-readiness.md#minimal-ankicollection-publisher-proposal) | |
 
 Before step 2, 0.12.1 made Episteme read the tasks moved by the Task Archiver plugin (see [Tasks](tasks.md#parsing-and-writing)).
