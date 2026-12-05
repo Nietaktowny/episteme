@@ -28,6 +28,7 @@ Version 0.16.0, on 2026-12-05, adds daily notes and weekly reviews (see [Rollout
 Version 0.17.0, the same day, adds vault and Anki health (see [Rollout of 0.17.0](#rollout-of-0170)).
 Version 0.18.0, the same day, lets the EpistemeMCP list findings and what waits (see [Rollout of 0.18.0](#rollout-of-0180)).
 Version 0.19.0, the same day, removes the older tool and its tables (see [Rollout of 0.19.0](#rollout-of-0190)).
+Version 0.20.0 adds `gold.calendar` (see [Rollout of 0.20.0](#rollout-of-0200)).
 
 ## What the jobs do
 
@@ -420,3 +421,18 @@ Checked after the sync:
 
 Not tested: the tools through the claude.ai connector, and Power BI refreshing.
 
+## Rollout of 0.20.0
+
+All times Warsaw, 2026-12-05. Built from commit `eab6a78` as `episteme` `sha256:1e11d698...` and `episteme-mcp`
+`sha256:f8446874...`; promoted by atlas-apps commit `65e6839`. Before the release, 289 tests passed and an upgrade was
+rehearsed with the built images: after a 0.19.0 sync and V36, `gold.calendar` was the only new gold view, every other
+gold view held as many rows as before, and `powerbi` could read the calendar.
+
+At 11:51 the migration job applied V36. Both Argo CD applications were Synced and Healthy. A sync started at 11:52 through
+the console's own run code succeeded with 7 records changed. Checked after it, as `powerbi` in a read-only transaction:
+
+- `gold.calendar` holds 6,574 days without gaps, 2009-01-01 to 2026-12-31; counting them took 0.3 s.
+- In all 46 gold views with a `day` or `since_day` column, every date is in the calendar, and every `day_label` matches.
+- An unsigned request to the MCP endpoint got 401.
+
+Not tested: Power BI importing the table.
