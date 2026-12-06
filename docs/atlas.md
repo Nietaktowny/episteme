@@ -446,3 +446,5 @@ off-site backup and the archived changes; both instances were deleted afterwards
 - **A chosen moment (12:31 to 12:36): 10:20,** before migration V35 ran at 10:34. The restored database was at V34,
   held the 16 tables of the old layer and no `gold.calendar`. Its 108 ingestions, 282,242 bronze records and 15,928
   texts had the same checksums as the live rows inserted up to 10:20.
+
+**0.20.1 (2026-12-06).** Notes of `type: skill` may state `updated` (the vault's skills carry `version`, `created`, `updated` and `template_version`), and `skill` is a registered note type. Deployed with atlas-apps `c41f4f0`, image `sha256:716a7282…5a0`; the 20:07 Warsaw sync ran on it and no skill note has a finding. No migration.
