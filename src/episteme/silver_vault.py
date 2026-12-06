@@ -32,7 +32,7 @@ STATUSES = {
 SOURCE_KINDS = {"article", "book", "docs", "video", "course", "chat"}
 #: The types of note the Properties note registers.
 NOTE_TYPES = {"pkm_design", "lane", "project", "evergreen", "source", "daily_note", "weekly_review", "weekly_status",
-              "meeting", "roadmap", "words_list", "template"}
+              "meeting", "roadmap", "words_list", "template", "skill"}
 REVIEW_CYCLES = {"weekly", "monthly"}
 #: Properties the vault no longer uses.
 DEPRECATED_PROPERTIES = ("updated", "lane_tag", "related", "area", "ankified")
@@ -403,6 +403,9 @@ def _check_properties(note: Note, path: str, payload: Mapping[str, Any], propert
     if note_type == "source" and _empty(properties.get("kind")):
         note.finding("kind", "missing_value")
     for name in DEPRECATED_PROPERTIES:
+        # A skill states when it was changed: its versions are kept by its own `version` and `updated`.
+        if name == "updated" and declared == "skill":
+            continue
         # An area with a value is reported where lanes are read.
         if name in properties and (name != "area" or _empty(properties[name])):
             note.finding(name, "deprecated_property", properties[name])

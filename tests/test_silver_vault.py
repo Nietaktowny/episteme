@@ -202,6 +202,9 @@ def test_inconsistencies_are_flagged_and_cleared_when_fixed(database):
                                   "lane: relationships\ncreated: soon\n---\n")
     wrong["30_Resources/Sources/Web.md"] = "---\ntype: source\nkind: blog\ntopics: [powerbi, Power-BI]\n---\n"
     wrong["30_Resources/Evergreen/Star schema.md"] = "---\ntype: evergreen\ndomain: data engineering\n---\nFacts."
+    wrong["_system/skills/s/s.md"] = ("---\ntype: skill\nname: s\ndescription: d\nversion: '1.0'\ncreated: 2026-12-03\n"
+                                      "updated: 2026-12-06\ntemplate_version: '1.0'\n---\n")
+    wrong["30_Resources/Evergreen/Moved.md"] = "---\ntype: evergreen\nupdated: 2026-12-06\n---\nOther facts."
     wrong["99_Templates/t.md"] = "---\ntype: project\nstatus: a | b\ncreated: {{date}}\n---\n"
     take(database, wrong)
     assert findings(database) == {
@@ -216,6 +219,7 @@ def test_inconsistencies_are_flagged_and_cleared_when_fixed(database):
         ("Web.md", "topics", "misspelled_value", "powerbi"),
         ("Web.md", "topics", "not_canonical_form", "Power-BI"),
         ("Star schema.md", "domain", "not_canonical_form", "data engineering"),
+        ("Moved.md", "updated", "deprecated_property", "2026-12-06"),
         ("t.md", "", "unreadable_properties", "ConstructorError"),
     }
     old = note(database, "40_Archive/Old.md")
@@ -231,7 +235,7 @@ def test_inconsistencies_are_flagged_and_cleared_when_fixed(database):
     assert {(name, reason) for name, _, reason, _ in findings(database) if name in ("Old.md", "1_Relationships.md")} == {
         ("Old.md", "missing_value"), ("1_Relationships.md", "empty_note")}  # done without a date; the lane note is empty
     assert {name for name, *_ in findings(database)} == {
-        "Web.md", "Star schema.md", "t.md", "Old.md", "1_Relationships.md"}
+        "Web.md", "Star schema.md", "t.md", "Moved.md", "Old.md", "1_Relationships.md"}
     (gone,) = rows(database, """SELECT resolved_ingestion_id > ingestion_id AS ended FROM silver.reject
         WHERE is_deleted AND reason_code = 'unknown_lane'""")
     assert gone["ended"]

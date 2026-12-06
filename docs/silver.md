@@ -139,7 +139,7 @@ rename or a change of its value. `rejected_value` holds what the note says.
 | `reason_code` | Meaning |
 |---|---|
 | `unreadable_properties`, `not_utf8` | The note could not be read as written |
-| `deprecated_property` | `area` is used |
+| `deprecated_property` | `area` or `updated` is used (a note of `type: skill` may state `updated`) |
 | `conflicting_values` | `lane` and `area` name different lanes; `lane` wins |
 | `unknown_lane` | No note in `20_Lanes` defines the lane |
 | `misspelled_value` | A spelling listed in `value_alias` |
