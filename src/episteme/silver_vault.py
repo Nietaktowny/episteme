@@ -29,7 +29,7 @@ STATUSES = {
     "meeting": {"inbox", "processed"},
     "pkm_design": {"draft", "active", "frozen", "deprecated"},
 }
-SOURCE_KINDS = {"article", "book", "docs", "video", "course", "chat"}
+SOURCE_KINDS = {"article", "book", "audiobook", "podcast", "docs", "video", "course", "chat"}
 #: The types of note the Properties note registers.
 NOTE_TYPES = {"pkm_design", "lane", "project", "evergreen", "source", "daily_note", "weekly_review", "weekly_status",
               "meeting", "roadmap", "words_list", "template", "skill"}
