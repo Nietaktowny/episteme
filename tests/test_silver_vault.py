@@ -244,6 +244,21 @@ def test_inconsistencies_are_flagged_and_cleared_when_fixed(database):
     assert lane["is_defined"] and lane["lane_sort"] == "1_relationships"
 
 
+def test_audiobook_and_podcast_are_registered_source_kinds(database):
+    vault = dict(VAULT)
+    for kind in ("audiobook", "podcast", "unknown_kind"):
+        vault[f"30_Resources/Sources/{kind}.md"] = (
+            f"---\ntype: source\nkind: {kind}\nconsumed_on: 2026-11-02\n---\n"
+        )
+    take(database, vault)
+    for kind in ("audiobook", "podcast"):
+        stored = note(database, f"30_Resources/Sources/{kind}.md")
+        assert stored["kind"] == kind
+        assert stored["kind_label"] == kind.capitalize()
+    assert {(name, value) for name, field, reason, value in findings(database)
+            if field == "kind" and reason == "invalid_value"} == {("unknown_kind.md", "unknown_kind")}
+
+
 def test_repeated_task_ids_are_flagged_and_equal_texts_told_apart(database):
     records = [bronze.note_record("a.md", "- [ ] Same 🆔 x\n- [ ] Same 🆔 y ➕ 2026-11-01".encode(), 0)[0]]
     for key, created in (("x", None), ("y", "2026-11-01"), ("y#2", None)):
